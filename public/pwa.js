@@ -3,7 +3,7 @@ const operationNames={'customer.save':'Save customer profile','enquiry.create':'
 const deviceChannel=typeof BroadcastChannel!=='undefined'?new BroadcastChannel('focus360-device'):null;
 function deviceChanged(){deviceChannel?.postMessage({type:'changed'});clearTimeout(deviceRefreshTimer);deviceRefreshTimer=setTimeout(()=>refreshDevice().catch(()=>{}),100);}
 function initialiseDevice(){if(!offlineEngine)offlineEngine=FocusOffline.createEngine({store:FocusStore.createStore(),changed:deviceChanged});return offlineEngine;}
-async function deviceFetch(url,options={}){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);try{return await fetch(url,{...options,cache:'no-store',signal:controller.signal});}finally{clearTimeout(timer);}}
+async function deviceFetch(url,options={}){return FocusOffline.fetchJson(url,options);}
 function deviceBar(){
   const count=deviceState?.queue.length||0,problem=deviceState?.queue.some(e=>e.status!=='pending')||deviceIssue;
   const label=deviceSyncing?'Syncing…':problem?'Sync needs review':deviceNetwork==='offline'?'Offline':deviceNetwork==='unavailable'?'Connection unavailable':count?'Waiting to sync':'Up to date';
@@ -22,10 +22,10 @@ async function startWorkspace(){
   setupDeviceListeners();registerDeviceWorker();
   let verifiedUser=null;
   try{
-    const me=await deviceFetch('/api/auth/me');if(!me.ok)throw Error('Could not connect to the workspace.');const auth=await me.json();
+    const me=await deviceFetch('/api/auth/me');if(!me.ok)throw Error('Could not connect to the workspace.');const auth=me.body;
     if(!auth.user){await offlineEngine.sync();location.replace('/login');return;}verifiedUser=auth.user;
     const response=await deviceFetch('/api/data');if(!response.ok)throw Error('Could not load the latest records.');
-    await offlineEngine.connect(auth.user,await response.json());deviceNetwork='online';await refreshDevice();
+    await offlineEngine.connect(auth.user,response.body);deviceNetwork='online';await refreshDevice();
     if(deviceState.queue.length)await syncDevice();
   }catch(error){
     try{const saved=await offlineEngine.raw();
@@ -42,7 +42,7 @@ function setupDeviceListeners(){
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&navigator.onLine)syncDevice();});
   setInterval(()=>{if(!document.hidden&&navigator.onLine&&!$('modal').open)syncDevice();},45000);
   deviceChannel?.addEventListener('message',event=>{if(event.data?.type==='auth')lockedDevice('Your session needs to be renewed.');else refreshDevice().catch(error=>lockedDevice(error.message));});
-  navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='sync-complete'){deviceNetwork=event.data.status==='offline'?'offline':'online';if(event.data.status==='auth')lockedDevice('Please sign in again.');else refreshDevice().catch(error=>lockedDevice(error.message));}});
+  navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='sync-complete'){deviceNetwork=event.data.status==='offline'?'offline':'online';if(event.data.status==='auth')lockedDevice('Please sign in again.');else refreshDevice().catch(error=>lockedDevice(error.message));if(event.data.status==='pending')syncDevice();}});
   navigator.serviceWorker?.addEventListener('controllerchange',()=>render());
   window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deviceInstallPrompt=event;render();});
   window.addEventListener('appinstalled',()=>{deviceInstallPrompt=null;render();});
@@ -61,6 +61,7 @@ async function syncDevice(){
   if(deviceSyncPromise)return deviceSyncPromise;if(!offlineEngine)return;
   deviceSyncPromise=(async()=>{deviceSyncing=true;render();try{
     const result=await offlineEngine.sync();deviceNetwork=['offline','unavailable'].includes(result.status)?result.status:'online';
+    if(result.status==='pending')setTimeout(()=>syncDevice(),0);
     if(result.status==='auth'){deviceChannel?.postMessage({type:'auth'});lockedDevice('Your session expired. Pending entries are retained.');return;}
     await refreshDevice();
   }catch(error){deviceNetwork='unavailable';if(/sign in|unlock/i.test(error.message))lockedDevice(error.message);else notice(error.message);}finally{deviceSyncing=false;deviceSyncPromise=null;if(deviceState&&!deviceLocked)render();}})();return deviceSyncPromise;

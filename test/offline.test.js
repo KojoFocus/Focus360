@@ -13,12 +13,42 @@ async function harness(t){
   const repo=createFileRepository(file),server=createServer({dataFile:file,auth:false});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
   const indexedDB=new IDBFactory(),stores=[];let online=true,loseAck=false,auth=user,clock=Date.now();
   async function network(url,options){if(!online)throw Error('Offline');if(url==='/api/auth/me')return Response.json({user:auth});const response=await fetch(base+url,options);if(loseAck&&url==='/api/commands'&&response.ok){loseAck=false;await response.json();throw Error('Acknowledgement lost');}return response;}
-  function client(){const store=createStore({indexedDB,locks:null,name:'test-workspace'});stores.push(store);return createEngine({store,fetch:network,now:()=>clock});}
+  function client(options={}){const store=createStore({indexedDB,locks:null,name:'test-workspace'});stores.push(store);return createEngine({store,fetch:network,now:()=>clock,...options});}
   const engine=client();await engine.connect(user,await repo.read());
   t.after(async()=>{for(const store of stores)await store.close();await new Promise(r=>server.close(r));fs.unlinkSync(file);fs.rmdirSync(folder);});
   return {engine,repo,client,user,network,setOnline:value=>{online=value},loseAck:()=>{loseAck=true},setAuth:value=>{auth=value},advance:ms=>{clock+=ms},async cloud(action,payload){const db=await repo.read();return repo.command({action,payload,version:db._version,requestId:crypto.randomUUID()},user,execute);}};
 }
 const sale=(customer='c1',qty=1)=>({values:{customer,date:'2026-12-02',status:'Confirmed',items:[{product:0,qty,price:70}],discount:0,delivery:0,paid:0,method:'Cash'}});
+test('saving on the phone never waits for a slow background network read',async t=>{
+  const h=await harness(t);let release,started;const gate=new Promise(r=>{release=r}),waiting=new Promise(r=>{started=r});
+  const slow=h.client({fetch:async(url,options)=>{if(url==='/api/data'){started();await gate;}return h.network(url,options);}}),sync=slow.sync();await waiting;
+  const save=h.engine.enqueue('expense.create',{values:{name:'Save during sync',amount:4,date:'2026-12-01'}});
+  try{const result=await Promise.race([save,new Promise(r=>setTimeout(()=>r('blocked'),200))]);assert.notEqual(result,'blocked','A background sync is blocking local Save');}
+  finally{release();await sync;await save;}
+  assert.equal((await h.engine.raw()).queue.length,1,'The late network snapshot must preserve the newly saved entry');
+});
+test('a stalled JSON body times out without holding the local save lock',async t=>{
+  const h=await harness(t);let started;const waiting=new Promise(r=>{started=r});
+  const stalled=h.client({timeoutMs:80,fetch:async()=>({ok:true,status:200,json:()=>{started();return new Promise(()=>{});}})});
+  const sync=stalled.sync();await waiting;const saved=await h.engine.enqueue('expense.create',{values:{name:'Saved despite stalled radio',amount:5,date:'2026-12-01'}});
+  assert.ok(saved.result.id);assert.equal((await sync).status,'offline');assert.equal((await h.engine.raw()).queue.length,1);
+});
+test('Web Lock contention times out without running a late save callback',async()=>{
+  let wrote=false;const locks={request:(_name,options)=>new Promise((_,reject)=>{options.signal.addEventListener('abort',()=>reject(Object.assign(Error('Aborted'),{name:'AbortError'})),{once:true});})};
+  const store=createStore({indexedDB:new IDBFactory(),locks,lockWaitMs:20,name:'blocked-writer'});
+  try{await assert.rejects(store.withLock(async()=>{wrote=true;}),/Keep this form open/);assert.equal(wrote,false);}finally{await store.close();}
+});
+test('an already running Web Lock sync returns busy without queuing another sync',async()=>{
+  let ran=false;const locks={request:async(name,options,callback)=>{assert.match(name,/-sync$/);assert.equal(options.ifAvailable,true);return callback(null);}};
+  const store=createStore({indexedDB:new IDBFactory(),locks,name:'busy-sync'});try{assert.equal((await store.withSyncLock(()=>{ran=true;})).status,'busy');assert.equal(ran,false);}finally{await store.close();}
+});
+test('acknowledging an in-flight entry preserves and remaps a newly queued dependent order',async t=>{
+  const h=await harness(t);const customer=await h.engine.enqueue('customer.save',{values:{name:'Concurrent customer',phone:'0200000009'}});let release,started;
+  const gate=new Promise(r=>{release=r}),waiting=new Promise(r=>{started=r});let first=true;
+  const slow=h.client({fetch:async(url,options)=>{const response=await h.network(url,options);if(url==='/api/commands'&&first){first=false;started();await gate;}return response;}});
+  const sync=slow.sync();await waiting;await h.engine.enqueue('sale.create',sale(customer.result.customerId));release();assert.equal((await sync).status,'synced');
+  const cloud=await h.repo.read();assert.equal(cloud.sales.length,1);assert.equal(cloud.sales[0].customer,cloud.customers.find(c=>c.name==='Concurrent customer').id);assert.equal((await h.engine.raw()).queue.length,0);
+});
 test('offline records survive a new client and dependent customer/order/payment IDs map on sync',async t=>{
   const h=await harness(t);h.setOnline(false);
   const contact=await h.engine.enqueue('enquiry.create',{values:{name:'New caller',phone:'0200000001',source:'Phone call',date:'2026-12-01',notes:'Needs honey',followUpDate:'2026-12-03'}});
