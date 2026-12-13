@@ -21,12 +21,13 @@ function form(title,body,submit){
   $('modal').showModal();
   $('form').onsubmit=async event=>{
     event.preventDefault();const button=$('form-submit'),errorNode=$('form-error'),values=Object.fromEntries(new FormData(event.target));button.disabled=true;button.textContent='Saving…';errorNode.textContent='';
-    try{const result=await submit(values);if(result!==false){$('modal').close();render();notice('Saved.');}}
+    try{const result=await submit(values);if(result!==false){$('modal').close();render();notice(typeof deviceState!=='undefined'&&deviceState?.queue.length?'Saved on this device. Waiting to sync.':'Saved.');}}
     catch(error){errorNode.textContent=error.message;}
     finally{button.disabled=false;button.textContent='Save';}
   };
 }
 async function runCommand(action,payload){
+  if(typeof saveOnDevice==='function')return saveOnDevice(action,payload);
   const key=JSON.stringify({action,payload,version:db._version});
   let command=pendingCommands.get(key);
   if(!command){command={action,payload,version:db._version,requestId:crypto.randomUUID()};pendingCommands.set(key,command);}
@@ -37,15 +38,16 @@ async function runCommand(action,payload){
   if(!response.ok){pendingCommands.delete(key);if(response.status===409){const latest=await fetch('/api/data');if(latest.ok){db=CRM.initialize(await latest.json());render();}}throw Error(result.error||'The change could not be saved.');}
   pendingCommands.delete(key);db=CRM.initialize(result.data);render();return result.result;
 }
-async function quickCommand(action,payload){try{await runCommand(action,payload);notice('Saved.');}catch(error){notice(error.message)}}
+async function quickCommand(action,payload){try{await runCommand(action,payload);notice(typeof deviceState!=='undefined'&&deviceState?.queue.length?'Saved on this device. Waiting to sync.':'Saved.');}catch(error){notice(error.message)}}
 async function bootstrap(){
+  if(typeof startWorkspace==='function')return startWorkspace();
   try{
     const me=await fetch('/api/auth/me'),auth=await me.json();if(!me.ok)throw Error(auth.error||'Could not connect.');if(!auth.user){location.replace('/login');return;}currentUser=auth.user;
     const response=await fetch('/api/data');if(!response.ok)throw Error('Could not load your workspace.');db=CRM.initialize(await response.json());render();
     const footer=document.querySelector('aside .foot');if(footer)footer.innerHTML=`${esc(currentUser.name)}<br>${btn('Sign out','signOut()')}`;
   }catch(error){$('main').innerHTML=header('Workspace unavailable',esc(error.message),btn('Try again','bootstrap()',true));}
 }
-async function signOut(){await fetch('/api/auth/logout',{method:'POST'});location.replace('/login')}
+async function signOut(){try{if(typeof offlineEngine!=='undefined'&&offlineEngine){const saved=await offlineEngine.raw();if(saved?.queue.length)throw Error('Sync or resolve pending entries before signing out.');}const response=await fetch('/api/auth/logout',{method:'POST'});if(!response.ok&&response.status!==401)throw Error('Could not sign out. Try again.');if(typeof offlineEngine!=='undefined'&&offlineEngine){await offlineEngine.clear();deviceChannel?.postMessage({type:'auth'});}location.replace('/login');}catch(error){notice(error.message==='Failed to fetch'?'Connect to the internet to sign out safely.':error.message)}}
 function prediction(c){return CRM.metrics(db,c).nextExpected}
 function due(c){return !c.doNotContact&&CRM.metrics(db,c).refillDue}
 function customerName(id){return esc(db.customers.find(c=>c.id===id)?.name||'Walk-in')}
@@ -60,8 +62,9 @@ function preview(id){
   if($('modal').open)$('modal').close();$('modal').innerHTML=`<h2>${esc(c.name)}</h2><p>${recipients.length} opted-in recipients · ${esc(c.channel)}</p>${recipients.map(x=>row(esc(x.name),esc(c.message.replaceAll('{first_name}',x.name.split(' ')[0])),btn('Prepare message',`sendOne('${id}','${x.id}')`))).join('')||'<p>No eligible recipients.</p>'}<p class="muted">Draft only. Messages open in your messaging app for you to send.</p>${btn('Close','modal.close()')}`;$('modal').showModal();
 }
 function sendOne(id,customer){const campaign=db.campaigns.find(c=>String(c.id)===String(id)),c=db.customers.find(c=>c.id===customer);if(c.consent!=='Yes'||c.doNotContact)return;sendChannel(c,campaign.message.replaceAll('{first_name}',c.name.split(' ')[0]),campaign.channel)}
-async function downloadFile(url,filename){try{const response=await fetch(url);if(!response.ok){const error=await response.json();throw Error(error.error||'Download failed.');}const objectUrl=URL.createObjectURL(await response.blob()),link=document.createElement('a');link.href=objectUrl;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);}catch(error){notice(error.message)}}
-async function backup(){await downloadFile('/api/data','Focus-Honey-backup-'+today()+'.json')}
+function requireSyncedDownload(){if(typeof deviceState!=='undefined'&&deviceState?.queue.length)throw Error('Sync pending entries before downloading documents or reports. You can download a pending recovery copy in Sync & device.');if(typeof deviceNetwork!=='undefined'&&deviceNetwork==='offline')throw Error('Connect to the internet to download PDFs and CSV reports.');}
+async function downloadFile(url,filename){try{requireSyncedDownload();const response=await fetch(url);if(!response.ok){const error=await response.json();throw Error(error.error||'Download failed.');}const objectUrl=URL.createObjectURL(await response.blob()),link=document.createElement('a');link.href=objectUrl;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);}catch(error){notice(error.message)}}
+async function backup(){if(typeof deviceState!=='undefined'&&(deviceState?.queue.length||deviceNetwork==='offline'))return exportDeviceQueue();await downloadFile('/api/data','Focus-Honey-backup-'+today()+'.json')}
 function dateTime(value){return value?new Date(value).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'Not recorded'}
 function localInput(value){if(!value)return '';const d=new Date(value);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
 function stampDelivery(name){$('field-'+name).value=localInput(new Date().toISOString())}
@@ -100,13 +103,15 @@ function inventoryView(){
   return html+`<div class="cards">${card('Approved bulk',bulk+' L')}${card('Reserved containers',reserved)}${card('Returned in quarantine',quarantine)}${card('Batches on hold',db.batches.filter(b=>b.status!=='Approved').length)}</div>`+panel('Available to sell',db.products.map((p,i)=>row(esc(p.name),money(p.price),p.stock+' containers')).join(''));
 }
 function moreView(){
-  let html=header('Workspace','Suppliers, messaging preferences and activity history.')+tabs(['Messaging','Suppliers','Settings','Activity']);
+  let html=header('Workspace','Your device, suppliers and business preferences.')+tabs(['Device & sync','Messaging','Suppliers','Settings','Activity']);
+  if((tab==='Device & sync'||!tab)&&typeof devicePanel==='function')return html+devicePanel();
   if(tab==='Suppliers')return html+panel('Suppliers',btn('+ Supplier','supplierForm()',true)+db.suppliers.map(s=>row(esc(s.name),esc(s.phone)+' · '+esc(s.location))).join(''));
   if(tab==='Settings')return html+panel('Retail pricing',db.products.map((p,i)=>row(esc(p.name),money(p.price),btn('Edit',`editProduct(${i})`))).join(''))+panel('Customer follow-up preferences',row('Refill lead time',db.settings.lead+' days')+row('Usual check-in interval',db.settings.interval+' days')+btn('Edit preferences','preferencesForm()'))+panel('Backup',btn('Download business backup','backup()')+'<p class="muted">Backups contain customer records. Keep them in a private location.</p>');
   if(tab==='Activity')return html+panel('Recent activity',(db.audit||[]).map(a=>row(esc(a.action),esc(a.actor)+' · '+dateTime(a.date),esc(a.entity||''))).join(''),'Workspace changes will appear here.');
   return html+panel('Reach your customers',`<div class="actions">${btn('Individual message','chooseMessage()',true)}${btn('Campaign draft','campaign()')}</div><p class="muted">Messages open in your own app. Drafts are not sent automatically.</p>`)+panel('Campaign drafts',db.campaigns.map(c=>row(esc(c.name),esc(c.channel)+' · '+esc(c.date),btn('Preview',`preview('${c.id}')`))).join(''));
 }
 function render(){
+  if(typeof deviceLocked!=='undefined'&&deviceLocked)return;
   const nav=['Home','Customers','Sales','Inventory','Reports','More'];$('nav').innerHTML=nav.map(p=>`<button class="${page===p?'active':''}" onclick="go('${p}')">${p==='Home'?'Today':p==='Sales'?'Orders':p==='Inventory'?'Stock & quality':p}</button>`).join('');
-  $('main').innerHTML=page==='Home'?homeView():page==='Customers'?customerWorkspace():page==='Sales'?salesView():page==='Inventory'?inventoryView():page==='Reports'||page==='More'&&tab==='Reports'?header('Reports','Clear operational figures and downloadable records.')+reportsView():moreView();
+  $('main').innerHTML=(typeof deviceBar==='function'?deviceBar():'')+(page==='Home'?homeView():page==='Customers'?customerWorkspace():page==='Sales'?salesView():page==='Inventory'?inventoryView():page==='Reports'||page==='More'&&tab==='Reports'?header('Reports','Clear operational figures and downloadable records.')+reportsView():moreView());
 }

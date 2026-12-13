@@ -68,8 +68,12 @@ function createHandler(options={}){
       if(req.method==='GET'){
         const fixed={'/':'index.html','/login':'login.html','/login.html':'login.html','/login.js':'login.js','/app.js':'app.js','/business.js':'business.js','/crm.js':'crm.js','/customers.js':'customers.js','/operations.js':'operations.js','/reports.js':'reports.js'};
         const brand=pathname.match(/^\/assets\/brand\/(logo\.png|wordmark\.png|brand\.css|inter-(?:400|600)\.ttf|playfair-display-(?:400|600)\.ttf)$/);
-        const name=fixed[pathname]||(brand?'assets/brand/'+brand[1]:null);
-        if(name){res.setHeader('Content-Type',name.endsWith('.png')?'image/png':name.endsWith('.ttf')?'font/ttf':name.endsWith('.css')?'text/css; charset=utf-8':name.endsWith('.js')?'text/javascript; charset=utf-8':'text/html; charset=utf-8');return res.end(fs.readFileSync(path.join(__dirname,'public',name)));}
+        const icons=pathname.match(/^\/assets\/icons\/(icon-192\.png|icon-512\.png|apple-touch-icon\.png)$/);
+        const pwa={'/index.html':'index.html','/sw.js':'sw.js','/pwa.js':'pwa.js','/offline-store.js':'offline-store.js','/offline-core.js':'offline-core.js','/manifest.webmanifest':'manifest.webmanifest'};
+        const generated=pathname.match(/^\/generated\/(errors|state|commands)\.js$/);
+        if(generated){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(fs.readFileSync(path.join(__dirname,'lib',generated[1]+'.js')));}
+        const name=fixed[pathname]||pwa[pathname]||(brand?'assets/brand/'+brand[1]:icons?'assets/icons/'+icons[1]:null);
+        if(name){if(name==='sw.js')res.setHeader('Service-Worker-Allowed','/');res.setHeader('Content-Type',name.endsWith('.png')?'image/png':name.endsWith('.ttf')?'font/ttf':name.endsWith('.css')?'text/css; charset=utf-8':name.endsWith('.js')?'text/javascript; charset=utf-8':name.endsWith('.webmanifest')?'application/manifest+json; charset=utf-8':'text/html; charset=utf-8');return res.end(fs.readFileSync(path.join(__dirname,'public',name)));}
       }
       throw new AppError('Not found.',404);
     }catch(error){

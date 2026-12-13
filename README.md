@@ -48,6 +48,18 @@ Profiles show completed purchases, average frequency, quantity-aware refill esti
 
 Calling/WhatsApp/SMS actions prepare contact in the user's own apps. Staff records conversation outcomes and feedback replies. Marketing opt-in is separate from contact preference. No automatic messaging provider or public survey is connected.
 
+## Phone installation and offline work
+
+Open the HTTPS app in Chrome on Android or Safari on iPhone and sign in online once. Use Install app (or the browser's Add to Home Screen action). Keep the app open until Device & sync says the offline files are ready. The app shell is cached by a service worker; private workspace data and an operation queue live in IndexedDB on that device. API responses and authentication credentials are never placed in the service worker cache. No password or session token is saved in IndexedDB.
+
+Customers, enquiries, conversations, feedback, follow-ups, orders, payments, delivery updates and stock workflows can be recorded offline. Local validation shares the server domain rules. All offline changes remain provisional until accepted by the server, particularly stock availability and quality holds. Documents/reports require internet and an empty queue; a private pending recovery JSON download is available offline.
+
+The queue is written before transmission. Request IDs survive reloads and lost acknowledgements. The server returns created identifiers so dependent entries can map temporary device IDs to cloud IDs. Workspace versions stop automatic overwrites from other devices. Conflicts and rejected entries remain visible for review, retry or explicit discard; discarding an entry also discards following dependent entries. An entry with an uncertain acknowledgement must be retried before it can be discarded.
+
+Sync runs when the app opens, regains focus/connectivity, periodically while visible, or when Sync now is selected. Background Sync adds retries in browsers that support it; iPhone users should reopen the app after reconnecting. Cross-window/worker writes use Web Locks with an IndexedDB lease fallback. Sign in online at least every seven days to renew offline access. Signing out requires a connection and a resolved queue, then removes the private device snapshot. Keep the phone locked: offline data remains accessible on that trusted device until sign-out or expiry. Clearing browser storage or removing the app can lose unsynced entries, so sync or export a recovery copy first.
+
+Builds copy shared domain modules into public/generated and generate a service worker revision from the public asset contents. New service workers wait for existing windows to close; Update app is offered after pending entries are resolved. App updates never clear IndexedDB.
+
 ## Reports and private migration
 
 Reports includes PDF summaries and CSV exports of sales, individual payments, deliveries, expenses, stock and CRM data. Draft, cancelled and returned orders are excluded from recorded sales. Payment exports use payment dates; paid-to-date order figures remain cumulative. Stock/CRM exports are snapshots. These operational totals are not a complete profit statement.

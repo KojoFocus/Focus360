@@ -10,6 +10,7 @@ data/*.bak
 coverage/
 output/
 public/generated/
+public/sw.js
 
 .vercel
 .env*.local
