@@ -1,0 +1,265 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Workspace {
+  id String @id
+  name String
+  version Int @default(0)
+  settings Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  customers Customer[]
+  products Product[]
+  suppliers Supplier[]
+  sales Sale[]
+  batches Batch[]
+  lots PackagingLot[]
+  payments Payment[]
+  inspections Inspection[]
+  expenses Expense[]
+  campaigns Campaign[]
+  interactions Interaction[]
+  followUps FollowUp[]
+  feedback Feedback[]
+  movements StockMovement[]
+  users User[]
+  commands CommandReceipt[]
+  audit AuditEntry[]
+}
+
+model Customer {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  name String
+  phoneKey String
+  data Json
+  sales Sale[]
+  interactions Interaction[]
+  followUps FollowUp[]
+  feedback Feedback[]
+  @@unique([workspaceId,phoneKey])
+}
+
+model Product {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  position Int
+  name String
+  priceCents Int
+  stock Int
+  data Json
+  lots PackagingLot[]
+  items SaleItem[]
+  @@unique([workspaceId,position])
+}
+
+model Supplier {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  name String
+  data Json
+  batches Batch[]
+}
+
+model Sale {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  customerId String
+  customer Customer @relation(fields:[customerId], references:[id])
+  status String
+  totalCents Int
+  date String
+  data Json
+  items SaleItem[]
+  payments Payment[]
+  allocations Allocation[]
+  feedback Feedback[]
+  @@index([workspaceId,date])
+}
+
+model SaleItem {
+  id String @id
+  saleId String
+  sale Sale @relation(fields:[saleId], references:[id])
+  productId String
+  product Product @relation(fields:[productId], references:[id])
+  quantity Int
+  unitPriceCents Int
+}
+
+model Batch {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  supplierId String?
+  supplier Supplier? @relation(fields:[supplierId], references:[id])
+  status String
+  quantityMl Int
+  remainingMl Int
+  data Json
+  lots PackagingLot[]
+  inspections Inspection[]
+}
+
+model PackagingLot {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  batchId String
+  batch Batch @relation(fields:[batchId], references:[id])
+  productId String
+  product Product @relation(fields:[productId], references:[id])
+  quantity Int
+  remaining Int
+  status String
+  data Json
+  allocations Allocation[]
+}
+
+model Allocation {
+  id String @id
+  saleId String
+  sale Sale @relation(fields:[saleId], references:[id])
+  lotId String
+  lot PackagingLot @relation(fields:[lotId], references:[id])
+  quantity Int
+}
+
+model Payment {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  saleId String
+  sale Sale @relation(fields:[saleId], references:[id])
+  reference String @unique
+  amountCents Int
+  kind String
+  date String
+  data Json
+}
+
+model Inspection {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  batchId String
+  batch Batch @relation(fields:[batchId], references:[id])
+  decision String
+  inspector String
+  data Json
+}
+
+model Expense {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  amountCents Int
+  date String
+  data Json
+}
+
+model Campaign {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  data Json
+}
+
+model Interaction {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  customerId String
+  customer Customer @relation(fields:[customerId], references:[id])
+  date String
+  data Json
+}
+
+model FollowUp {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  customerId String
+  customer Customer @relation(fields:[customerId], references:[id])
+  status String
+  dueDate String
+  data Json
+  @@index([workspaceId,status,dueDate])
+}
+
+model Feedback {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  customerId String
+  customer Customer @relation(fields:[customerId], references:[id])
+  saleId String?
+  sale Sale? @relation(fields:[saleId], references:[id])
+  status String
+  rating Int?
+  data Json
+}
+
+model StockMovement {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  data Json
+}
+
+model User {
+  id String @id @default(cuid())
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  email String @unique
+  name String
+  passwordHash String
+  role String @default("OWNER")
+  createdAt DateTime @default(now())
+  sessions Session[]
+}
+
+model Session {
+  id String @id
+  tokenHash String @unique
+  userId String
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  expiresAt DateTime
+  @@index([expiresAt])
+}
+
+model LoginAttempt {
+  id String @id
+  failures Int @default(0)
+  resetAt DateTime
+}
+
+model CommandReceipt {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  payloadHash String
+  result Json
+  createdAt DateTime @default(now())
+}
+
+model AuditEntry {
+  id String @id
+  workspaceId String
+  workspace Workspace @relation(fields:[workspaceId], references:[id])
+  actor String
+  action String
+  entity String?
+  details Json
+  createdAt DateTime @default(now())
+  @@index([workspaceId,createdAt])
+}

@@ -1,0 +1,32 @@
+{
+  "name": "focus360",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "build": "node scripts/prisma.cjs generate",
+    "test": "node --test",
+    "db:generate": "node scripts/prisma.cjs generate",
+    "db:migrate": "node scripts/prisma.cjs migrate deploy",
+    "db:import": "node scripts/import-legacy.cjs"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@prisma/client": "7.10.1",
+    "bcryptjs": "^3.0.3",
+    "dotenv": "^18.0.10",
+    "pdfkit": "^0.21.0",
+    "zod": "^4.6.7",
+    "@prisma/adapter-pg": "7.10.1",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "prisma": "7.10.1"
+  },
+  "overrides": {
+    "effect": "3.22.1"
+  }
+}

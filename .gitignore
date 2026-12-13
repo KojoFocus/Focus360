@@ -1,0 +1,15 @@
+node_modules/
+.npm-cache/
+tmp/
+data/*.json
+data/*.bak
+.env
+.env.*
+!.env.example
+.vercel/
+coverage/
+output/
+public/generated/
+
+.vercel
+.env*.local
