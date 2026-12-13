@@ -58,4 +58,6 @@ Export a private JSON copy from Workspace Settings. Neon recovery/backups are se
 
 Run npm test. Tests cover CRM history, conflicting saves, request replay, invalid amounts, reservations, batch holds, payments/refunds, returns/quarantine, retention suppression, protected downloads and PDF generation. They use isolated temporary local files and do not alter the production database. Restricted Windows environments can use node --test --test-isolation=none.
 
+PDFKit is pinned to 0.20.0 for CommonJS compatibility in the Vercel Node 22 runtime. The Effect override fixes a Prisma CLI transitive dependency advisory. Verify PDF downloads and run the audit when updating these dependencies.
+
 Original public branding, typography sources and font licences are documented in public/assets/brand/README.md.
