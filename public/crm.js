@@ -5,7 +5,7 @@
   const validationError=message=>Object.assign(new Error(message),{status:400});
   const stages=['New enquiry','Contacted','Interested','Customer','Closed'];
   const channels=['Call','WhatsApp','SMS','In person','Other'];
-  const sources=['Phone call','WhatsApp','Walk-in','Website','Referral','Other'];
+  const sources=['Phone call','WhatsApp','Walk-in','Website','Referral','Instagram','Facebook','TikTok','Google search','Event / market','Other'];
   const dateOnly=value=>String(value||'').slice(0,10);
   const day=()=>new Date().toISOString().slice(0,10);
   const uid=()=> 'crm-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,11);
@@ -55,6 +55,9 @@
     if(n.length<7||n.length>15)throw validationError('Enter a reachable phone number, including the country code where needed.');
     if(value.interval!==''&&value.interval!==undefined&&(!Number.isFinite(Number(value.interval))||Number(value.interval)<1||Number(value.interval)>3650))throw validationError('Refill interval must be between 1 and 3650 days.');
     if(value.stage&&!stages.includes(value.stage))throw validationError('Choose a valid contact stage.');
+    for(const key of ['sourceDetails','honeyUse']){
+      if(value[key]!==undefined){value={...value,[key]:String(value[key]).trim()};if(value[key].length>4000)throw validationError('Keep '+(key==='honeyUse'?'honey uses':'source details')+' within 4000 characters.');}
+    }
     return {...value,name,phone,doNotContact:value.doNotContact===true||value.doNotContact==='Yes'};
   }
   function saveContact(db,value,id){
@@ -90,13 +93,19 @@
     initialize(db);const v=validateContact(value);
     if(!String(v.notes||'').trim())throw validationError('Record what the caller is enquiring about.');
     if(!validDate(v.date))throw validationError('Choose a valid enquiry date.');
-    if(!sources.includes(v.source))throw validationError('Choose an enquiry source.');
+    if(v.source&&!sources.includes(v.source))throw validationError('Choose an enquiry source.');
+    if(v.channel!==undefined&&!channels.includes(v.channel))throw validationError('Choose an enquiry contact method.');
     const existing=contactByPhone(db,v.phone);
     if(v.followUpDate){if(!validDate(v.followUpDate))throw validationError('Choose a valid follow-up date.');if(existing?.doNotContact)throw validationError('This existing contact is marked do not contact. Leave the follow-up date empty to log an inbound enquiry.');}
     const c=existing||saveContact(db,{...v,notes:'',stage:'New enquiry',acquisition:'Enquiry',type:v.type||'Individual',consent:v.consent||'No',interval:v.interval||30});
-    const channel=v.source==='Phone call'?'Call':v.source==='WhatsApp'?'WhatsApp':v.source==='Walk-in'?'In person':'Other';
+    if(existing){
+      if(!c.source&&v.source){c.source=v.source;c.sourceDetails=v.sourceDetails||'';}
+      else if(c.source===v.source&&!c.sourceDetails&&v.sourceDetails)c.sourceDetails=v.sourceDetails;
+      if(v.honeyUse)c.honeyUse=v.honeyUse;
+    }
+    const channel=v.channel||(v.source==='Phone call'?'Call':v.source==='WhatsApp'?'WhatsApp':v.source==='Walk-in'?'In person':'Other');
     const entry=interaction(db,{customer:c.id,date:v.date,channel,direction:'Inbound',notes:v.notes,followUpDate:v.followUpDate,followUpChannel:'Call',followUpReason:'Follow up on enquiry'});
-    entry.kind='Enquiry';entry.source=v.source;
+    entry.kind='Enquiry';entry.source=v.source;entry.sourceDetails=v.sourceDetails||'';entry.honeyUse=v.honeyUse||'';
     return c;
   }
   function completeFollowUp(db,id,value){
@@ -137,7 +146,7 @@
   }
   function exportRows(db,kind){
     const cName=id=>db.customers.find(c=>c.id===id)?.name||'Unknown';
-    if(kind==='customers'||kind==='enquiries')return [['Name','Phone','Stage','Source','Location','Preferred contact','Do not contact','Marketing consent','Created at','Completed purchases','Average days between purchase dates','Last purchase','Next expected purchase','Delivered sales GHS','Notes'],...db.customers.filter(c=>kind!=='enquiries'||!['Customer','Closed'].includes(stage(db,c))).map(c=>{const m=metrics(db,c);return [c.name,c.phone,stage(db,c),c.source,c.location,c.preferredChannel,c.doNotContact?'Yes':'No',c.consent||'No',c.createdAt,m.purchases,m.averageDays,m.lastPurchase,m.nextExpected,m.deliveredSales,c.notes];})];
+    if(kind==='customers'||kind==='enquiries')return [['Name','Phone','Stage','Source','Source details','Honey uses','Location','Preferred contact','Do not contact','Marketing consent','Created at','Completed purchases','Average days between purchase dates','Last purchase','Next expected purchase','Delivered sales GHS','Notes'],...db.customers.filter(c=>kind!=='enquiries'||!['Customer','Closed'].includes(stage(db,c))).map(c=>{const m=metrics(db,c);return [c.name,c.phone,stage(db,c),c.source,c.sourceDetails,c.honeyUse,c.location,c.preferredChannel,c.doNotContact?'Yes':'No',c.consent||'No',c.createdAt,m.purchases,m.averageDays,m.lastPurchase,m.nextExpected,m.deliveredSales,c.notes];})];
     if(kind==='followups')return [['Customer','Phone','Due date','Reason','Channel','Status','Outcome','Completed at'],...(db.followUps||[]).map(f=>[cName(f.customer),db.customers.find(c=>c.id===f.customer)?.phone,f.dueDate,f.reason,f.channel,f.status,f.outcome,f.completedAt])];
     if(kind==='feedback')return [['Customer','Date','Order','Category','Rating out of 5','Feedback','Status','Resolution','Resolved at'],...(db.feedback||[]).map(f=>[cName(f.customer),f.date,f.orderId,f.category,f.rating,f.notes,f.status,f.resolution,f.resolvedAt])];
     throw validationError('Unknown customer export.');

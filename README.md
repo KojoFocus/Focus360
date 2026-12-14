@@ -27,6 +27,7 @@ The browser submits named operations to POST /api/commands. Transactions commit 
 ## Daily workflow
 
 - Log an enquiry, conversation and follow-up date. Equivalent Ghanaian phone numbers share a profile.
+- Record how customers heard about Focus Honey, referral/source details and what they use honey for. These optional fields appear on profiles, in contact search and in customer/enquiry CSV exports. Enquiry contact method is recorded separately from acquisition source.
 - Save an order as a draft or confirm it to reserve approved stock. Multiple products can be included.
 - Record payments independently, each with its own date, method, receipt reference and amount.
 - Record rider name/contact, departure and arrival. Held batches cannot be dispatched or delivered.

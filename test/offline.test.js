@@ -51,12 +51,14 @@ test('acknowledging an in-flight entry preserves and remaps a newly queued depen
 });
 test('offline records survive a new client and dependent customer/order/payment IDs map on sync',async t=>{
   const h=await harness(t);h.setOnline(false);
-  const contact=await h.engine.enqueue('enquiry.create',{values:{name:'New caller',phone:'0200000001',source:'Phone call',date:'2026-12-01',notes:'Needs honey',followUpDate:'2026-12-03'}});
+  const contact=await h.engine.enqueue('enquiry.create',{values:{name:'New caller',phone:'0200000001',source:'Referral',sourceDetails:'Ama',honeyUse:'Tea and baking',channel:'Call',date:'2026-12-01',notes:'Needs honey',followUpDate:'2026-12-03'}});
   const order=await h.engine.enqueue('sale.create',sale(contact.result.customerId));
   await h.engine.enqueue('payment.record',{id:order.result.id,values:{amount:30,date:'2026-12-02',method:'Cash'}});
   const local=await h.client().view();assert.equal(local.state.queue.length,3);assert.equal(local.data.sales[0].paid,30);assert.equal(local.data.products[0].stock,1);assert.match(local.data.sales[0].id,/^local-/);assert.equal((await h.repo.read()).sales.length,0);
+  assert.equal(local.data.customers.find(c=>c.name==='New caller').honeyUse,'Tea and baking');
   h.setOnline(true);assert.equal((await h.engine.sync()).status,'synced');
   const cloud=await h.repo.read();assert.equal(cloud.sales.length,1);assert.equal(cloud.sales[0].customer,cloud.customers.find(c=>c.name==='New caller').id);assert.equal(cloud.payments[0].sale,cloud.sales[0].id);assert.equal(cloud.sales[0].paid,30);assert.equal(cloud.followUps[0].customer,cloud.sales[0].customer);assert.equal((await h.engine.view()).state.queue.length,0);
+  assert.equal(cloud.customers.find(c=>c.name==='New caller').honeyUse,'Tea and baking');assert.equal(cloud.customers.find(c=>c.name==='New caller').sourceDetails,'Ama');assert.equal(cloud.interactions[0].channel,'Call');
 });
 test('a lost acknowledgement retries the same request and never creates a duplicate payment',async t=>{
   const h=await harness(t),order=await h.cloud('sale.create',sale());await h.engine.connect(user,order.data);
