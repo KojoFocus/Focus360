@@ -10,20 +10,22 @@ function header(title,subtitle,actions=''){return `<div class="top"><div><h1>${t
 function card(label,value){return `<div class="card"><small>${label}</small><div class="value">${value}</div></div>`}
 function row(title,subtitle,actions=''){return `<div class="row"><div><strong>${title}</strong><div class="muted">${subtitle}</div></div>${actions}</div>`}
 function panel(title,body,empty='Nothing to follow up here yet.'){return `<section class="panel"><h2>${title}</h2>${body||`<div class="empty">${empty}</div>`}</section>`}
-function tabs(items){return `<div class="tabs">${items.map(item=>btn(item,`go('${page}','${item}')`)).join('')}</div>`}
+function tabs(items){return `<div class="tabs">${items.map((item,i)=>`<button class="${tab===item||!tab&&i===0?'active':''}" onclick="go('${page}','${item}')">${item}</button>`).join('')}</div>`}
 function field(name,label,type='text',value='',required=false){return `<label for="field-${name}">${label}</label><input id="field-${name}" name="${name}" type="${type}" ${type==='number'?'step="any"':''} value="${esc(value)}" ${required?'required':''}>`}
 function select(name,label,items){return `<label for="field-${name}">${label}</label><select id="field-${name}" name="${name}">${items.map(item=>{const [value,text]=Array.isArray(item)?item:[item,item];return `<option value="${esc(value)}">${esc(text)}</option>`}).join('')}</select>`}
 function go(next,nextTab=''){page=next;tab=nextTab;filter='All';render();globalThis.scrollTo?.(0,0)}
 function notice(message){let node=$('app-notice');if(!node)return;node.textContent=message;node.hidden=false;setTimeout(()=>{node.hidden=true},5000)}
-function form(title,body,submit){
+function form(title,body,submit,options={}){
   if($('modal').open)$('modal').close();
-  $('modal').innerHTML=`<h2>${title}</h2><form id="form">${body}<p id="form-error" class="form-error" role="alert"></p><div class="actions crm-spaced"><button id="form-submit" class="primary" type="submit">Save</button><button type="button" onclick="modal.close()">Cancel</button></div></form>`;
+  const label=options.submitLabel||'Save';
+  $('modal').innerHTML=`<h2>${title}</h2><form id="form">${body}<p id="form-error" class="form-error" role="alert"></p><div id="form-actions" class="actions crm-spaced"><button id="form-submit" class="primary" type="submit">${esc(label)}</button><button type="button" onclick="modal.close()">Cancel</button></div></form>`;
   $('modal').showModal();
   $('form').onsubmit=async event=>{
-    event.preventDefault();const button=$('form-submit'),errorNode=$('form-error'),values=Object.fromEntries(new FormData(event.target));button.disabled=true;button.textContent='Saving…';errorNode.textContent='';
-    try{const result=await submit(values);if(result!==false){$('modal').close();render();notice(typeof deviceState!=='undefined'&&deviceState?.queue.length?'Saved on this device. Waiting to sync.':'Saved.');}}
+    event.preventDefault();const button=$('form-submit');if(button.disabled)return;
+    const errorNode=$('form-error'),values=Object.fromEntries(new FormData(event.target)),buttons=[...event.target.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);button.textContent='Saving…';errorNode.textContent='';
+    try{const result=await submit(values);if(result!==false){$('modal').close();render();notice(typeof deviceState!=='undefined'&&deviceState?.queue.length?'Saved on this device. Waiting to sync.':'Saved.');options.afterSave?.(result);}}
     catch(error){errorNode.textContent=error.message;}
-    finally{button.disabled=false;button.textContent='Save';}
+    finally{buttons.forEach(b=>b.disabled=false);button.textContent=label;}
   };
 }
 async function runCommand(action,payload){
@@ -47,7 +49,7 @@ async function bootstrap(){
     const footer=document.querySelector('aside .foot');if(footer)footer.innerHTML=`${esc(currentUser.name)}<br>${btn('Sign out','signOut()')}`;
   }catch(error){$('main').innerHTML=header('Workspace unavailable',esc(error.message),btn('Try again','bootstrap()',true));}
 }
-async function signOut(){try{if(typeof offlineEngine!=='undefined'&&offlineEngine){const saved=await offlineEngine.raw();if(saved?.queue.length)throw Error('Sync or resolve pending entries before signing out.');}const response=await fetch('/api/auth/logout',{method:'POST'});if(!response.ok&&response.status!==401)throw Error('Could not sign out. Try again.');if(typeof offlineEngine!=='undefined'&&offlineEngine){await offlineEngine.clear();deviceChannel?.postMessage({type:'auth'});}location.replace('/login');}catch(error){notice(error.message==='Failed to fetch'?'Connect to the internet to sign out safely.':error.message)}}
+async function signOut(){try{if(typeof offlineEngine!=='undefined'&&offlineEngine){const saved=await offlineEngine.raw();if(saved?.queue.length)throw Error('Sync or resolve pending entries before signing out.');}const response=await fetch('/api/auth/logout',{method:'POST'});if(!response.ok&&response.status!==401)throw Error('Could not sign out. Try again.');if(typeof offlineEngine!=='undefined'&&offlineEngine){await offlineEngine.clear();deviceChannel?.postMessage({type:'auth'});}if(typeof LocationShare!=='undefined')LocationShare.clear();location.replace('/login');}catch(error){notice(error.message==='Failed to fetch'?'Connect to the internet to sign out safely.':error.message)}}
 function prediction(c){return CRM.metrics(db,c).nextExpected}
 function due(c){return !c.doNotContact&&CRM.metrics(db,c).refillDue}
 function customerName(id){return esc(db.customers.find(c=>c.id===id)?.name||'Walk-in')}
@@ -67,9 +69,9 @@ async function downloadFile(url,filename){try{requireSyncedDownload();const resp
 async function backup(){if(typeof deviceState!=='undefined'&&(deviceState?.queue.length||deviceNetwork==='offline'))return exportDeviceQueue();await downloadFile('/api/data','Focus-Honey-backup-'+today()+'.json')}
 function dateTime(value){return value?new Date(value).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'Not recorded'}
 function localInput(value){if(!value)return '';const d=new Date(value);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
-function stampDelivery(name){$('field-'+name).value=localInput(new Date().toISOString())}
+function stampDelivery(name){$('field-'+name).value=localInput(new Date().toISOString());deliveryTimeChanged(name)}
 function homeView(){
-  const stats=CRM.summary(db),open=db.sales.filter(s=>['Pending','Draft','Confirmed','Out for delivery'].includes(s.status)),outstanding=db.sales.filter(s=>!['Cancelled','Returned'].includes(s.status)).reduce((n,s)=>n+s.total-s.paid,0);
+  const stats=CRM.summary(db),open=db.sales.filter(s=>['Pending','Draft','Confirmed','Out for delivery'].includes(s.status)),outstanding=db.sales.filter(s=>!['Draft','Cancelled','Returned'].includes(s.status)).reduce((n,s)=>n+s.total-s.paid,0);
   const inspection=db.batches.filter(b=>b.status!=='Approved'),bulk=db.batches.filter(b=>b.status==='Approved').reduce((n,b)=>n+b.remaining,0),stock=db.products.reduce((n,p)=>n+p.stock*p.litres,0);
   return header('Today','Keep orders moving and customers coming back.',btn('+ Log enquiry','logEnquiry()')+btn('+ New order','sale()',true))+
     `<div class="cards">${card('Follow-ups due',stats.dueFollowUps)}${card('Open orders',open.length)}${card('Outstanding',money(outstanding))}${card('Available honey',(bulk+stock).toLocaleString()+' L')}</div>`+
@@ -79,16 +81,12 @@ function homeView(){
     panel('Feedback to address',db.feedback.filter(f=>f.status==='Open').slice(0,4).map(f=>feedbackRow(f)).join(''),'No open feedback.');
 }
 function orderRow(s){
-  const actions=btn('Invoice',`receipt('${s.id}','Invoice')`)+btn('Payments',`paymentHistory('${s.id}')`)+
-    (['Draft','Pending'].includes(s.status)?btn('Confirm',`quickCommand('sale.confirm',{id:'${s.id}'})`,true):'')+
-    (['Confirmed','Out for delivery','Delivered'].includes(s.status)?btn(s.status==='Confirmed'?'Dispatch':'Delivery details',`deliveryForm('${s.id}')`):'')+
-    (s.paid<s.total&&!['Cancelled','Returned'].includes(s.status)?btn('Record payment',`payment('${s.id}')`):'')+
-    (['Draft','Pending','Confirmed'].includes(s.status)?btn('Cancel',`cancelOrder('${s.id}')`):'')+
-    (['Delivered','Out for delivery'].includes(s.status)?btn('Return / failed delivery',`returnOrder('${s.id}')`):'');
-  return row(customerName(s.customer),`${esc(s.id)} · ${esc(s.status)}<br>${esc(s.name)} · ${money(s.total)} · ${money(s.total-s.paid)} balance`, `<div class="actions">${actions}</div>`);
+  const payments=db.payments.filter(p=>p.sale===s.id&&p.kind==='Payment');
+  const actions=btn('View order',`orderDetail('${s.id}')`)+(payments.length===1?btn('Receipt',`receipt('${s.id}','Receipt','${payments[0].id}')`):payments.length?btn('Receipts',`paymentHistory('${s.id}')`):'');
+  return `<article class="order-card"><div><div class="order-card-title"><strong>${customerName(s.customer)}</strong><span class="badge">${esc(orderStatus(s.status))}</span></div><p class="muted">${esc(s.id)} · ${esc(s.date)}</p><p>${esc(s.items?.map(i=>i.name+' × '+i.qty).join(', ')||s.name)}</p><div class="order-card-amount"><strong>${money(s.total)}</strong><span class="muted">${['Cancelled','Returned'].includes(s.status)?'':s.paid>=s.total?'Paid in full':money(s.total-s.paid)+' to collect'}</span></div></div><div class="actions">${actions}</div></article>`;
 }
 function salesView(){
-  let html=header('Orders & payments','Confirm stock, track delivery and keep each payment on record.',btn('+ New order','sale()',true))+tabs(['Orders','Deliveries','Invoices','Receipts','Expenses']);
+  let html=header('Orders','Take an order, collect payment and arrange delivery.',btn('+ New order','sale()',true))+tabs(['Orders','Deliveries','Receipts','Expenses']);
   if(tab==='Deliveries')return html+deliveryPanel();
   if(tab==='Expenses')return html+panel('Expenses',btn('+ Expense','expenseForm()',true)+db.expenses.slice().reverse().map(e=>row(esc(e.name),esc(e.date),money(e.amount))).join(''));
   if(tab==='Receipts')return html+panel('Payment receipts',db.payments.filter(p=>p.kind==='Payment').slice().reverse().map(p=>row(esc(p.reference),`${esc(p.date)} · ${customerName(db.sales.find(s=>s.id===p.sale)?.customer)} · ${money(p.amount)}`,btn('Receipt PDF',`receipt('${p.sale}','Receipt','${p.id}')`))).join(''),'Record a payment to create a receipt.');
@@ -98,7 +96,7 @@ function salesView(){
 function inventoryView(){
   const bulk=db.batches.filter(b=>b.status==='Approved').reduce((n,b)=>n+b.remaining,0),reserved=db.sales.filter(s=>s.status==='Confirmed').reduce((n,s)=>n+s.qty,0),quarantine=db.moves.filter(l=>l.status==='Quarantined').reduce((n,l)=>n+l.remaining,0);
   let html=header('Stock & quality','Receive, inspect and release honey before it can leave.',btn('+ Receive honey','receive()',true)+btn('Package honey','pack()'))+tabs(['Stock','Batches','Packaging history']);
-  if(tab==='Batches')return html+panel('Batch control',db.batches.slice().reverse().map(b=>row(esc(b.id)+' · '+esc(b.supplier),`${b.remaining} L bulk remaining · ${esc(b.status)}`,`<div class="actions">${btn('Inspect',`inspect('${b.id}')`)}${btn('History & trace',`traceBatch('${b.id}')`)}${b.status==='Approved'?btn('Place on hold',`holdBatch('${b.id}')`):''}</div>`)).join(''));
+  if(tab==='Batches')return html+panel('Batches',db.batches.slice().reverse().map(b=>row(esc(b.id)+' · '+esc(b.supplier),`${b.remaining} L bulk remaining · ${esc(b.status)}`,btn('View batch',`traceBatch('${b.id}')`))).join(''),'Receive honey to add your first batch.');
   if(tab==='Packaging history')return html+panel('Packaging lots',db.moves.slice().reverse().map(l=>row(esc(l.batch)+' · '+esc(db.products[l.product]?.name),`${l.qty} packed · ${l.remaining} unallocated · ${esc(l.status)} · ${esc(l.date)}`,l.status==='Quarantined'?btn('Inspect & release',`releaseReturn('${l.id}')`):'')).join(''));
   return html+`<div class="cards">${card('Approved bulk',bulk+' L')}${card('Reserved containers',reserved)}${card('Returned in quarantine',quarantine)}${card('Batches on hold',db.batches.filter(b=>b.status!=='Approved').length)}</div>`+panel('Available to sell',db.products.map((p,i)=>row(esc(p.name),money(p.price),p.stock+' containers')).join(''));
 }
@@ -107,11 +105,12 @@ function moreView(){
   if((tab==='Device & sync'||!tab)&&typeof devicePanel==='function')return html+devicePanel();
   if(tab==='Suppliers')return html+panel('Suppliers',btn('+ Supplier','supplierForm()',true)+db.suppliers.map(s=>row(esc(s.name),esc(s.phone)+' · '+esc(s.location))).join(''));
   if(tab==='Settings')return html+panel('Retail pricing',db.products.map((p,i)=>row(esc(p.name),money(p.price),btn('Edit',`editProduct(${i})`))).join(''))+panel('Customer follow-up preferences',row('Refill lead time',db.settings.lead+' days')+row('Usual check-in interval',db.settings.interval+' days')+btn('Edit preferences','preferencesForm()'))+panel('Backup',btn('Download business backup','backup()')+'<p class="muted">Backups contain customer records. Keep them in a private location.</p>');
-  if(tab==='Activity')return html+panel('Recent activity',(db.audit||[]).map(a=>row(esc(a.action),esc(a.actor)+' · '+dateTime(a.date),esc(a.entity||''))).join(''),'Workspace changes will appear here.');
+  if(tab==='Activity')return html+panel('Recent activity',(db.audit||[]).map(a=>row(esc(typeof operationNames!=='undefined'?operationNames[a.action]||a.action:a.action),esc(a.actor)+' · '+dateTime(a.date),a.details?.deletedRecord?btn('View removed record',`auditRecord('${a.id}')`):esc(a.entity||''))).join(''),'Workspace changes will appear here.');
   return html+panel('Reach your customers',`<div class="actions">${btn('Individual message','chooseMessage()',true)}${btn('Campaign draft','campaign()')}</div><p class="muted">Messages open in your own app. Drafts are not sent automatically.</p>`)+panel('Campaign drafts',db.campaigns.map(c=>row(esc(c.name),esc(c.channel)+' · '+esc(c.date),btn('Preview',`preview('${c.id}')`))).join(''));
 }
+function auditRecord(id){const entry=db.audit.find(a=>a.id===id);if(!entry?.details?.deletedRecord)return;if($('modal').open)$('modal').close();$('modal').innerHTML=`<h2>Removed record</h2><p>${esc(entry.entity)} · ${dateTime(entry.date)}</p><p class="muted">Retained for reference after correcting a mistake.</p><pre class="audit-record">${esc(JSON.stringify(entry.details,null,2))}</pre>${btn('Close','modal.close()')}`;$('modal').showModal();}
 function render(){
   if(typeof deviceLocked!=='undefined'&&deviceLocked)return;
   const nav=['Home','Customers','Sales','Inventory','Reports','More'];$('nav').innerHTML=nav.map(p=>`<button class="${page===p?'active':''}" onclick="go('${p}')">${p==='Home'?'Today':p==='Sales'?'Orders':p==='Inventory'?'Stock & quality':p}</button>`).join('');
-  $('main').innerHTML=(typeof deviceBar==='function'?deviceBar():'')+(page==='Home'?homeView():page==='Customers'?customerWorkspace():page==='Sales'?salesView():page==='Inventory'?inventoryView():page==='Reports'||page==='More'&&tab==='Reports'?header('Reports','Clear operational figures and downloadable records.')+reportsView():moreView());
+  $('main').innerHTML=(typeof deviceBar==='function'?deviceBar():'')+(typeof LocationShare!=='undefined'?LocationShare.banner():'')+(page==='Home'?homeView():page==='Customers'?customerWorkspace():page==='Sales'?salesView():page==='Inventory'?inventoryView():page==='Reports'||page==='More'&&tab==='Reports'?header('Reports','Clear operational figures and downloadable records.')+reportsView():moreView());
 }

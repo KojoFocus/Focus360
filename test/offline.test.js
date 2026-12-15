@@ -66,6 +66,25 @@ test('a lost acknowledgement retries the same request and never creates a duplic
   await assert.rejects(h.engine.discard((await h.engine.raw()).queue[0].requestId),/Reconnect and sync/);
   assert.equal((await h.client().sync()).status,'synced');assert.equal((await h.repo.read()).payments.length,1);assert.equal((await h.engine.raw()).queue.length,0);
 });
+
+test('combined customer and order creation maps both IDs offline, including payment and mistaken-order deletion',async t=>{
+  const h=await harness(t);h.setOnline(false);
+  const created=await h.engine.enqueue('sale.create',{values:{...sale().values,customer:'__new__',newCustomer:{name:'Inline customer',phone:'0540000009'},map:'WhatsApp location: https://maps.app.goo.gl/preview'}});
+  assert.match(created.result.customerId,/^local-/);assert.match(created.result.id,/^local-/);
+  await h.engine.enqueue('payment.record',{id:created.result.id,values:{amount:10,date:'2026-12-02',method:'Cash'}});
+  h.setOnline(true);assert.equal((await h.engine.sync()).status,'synced');let cloud=await h.repo.read();assert.equal(cloud.customers.length,2);assert.equal(cloud.sales[0].customer,cloud.customers[1].id);assert.equal(cloud.payments[0].sale,cloud.sales[0].id);assert.equal(cloud.sales[0].deliveryTracking.map,'https://maps.app.goo.gl/preview');
+  h.setOnline(false);const trial=await h.engine.enqueue('sale.create',sale('c1'));
+  await h.engine.enqueue('sale.delete',{id:trial.result.id});assert.equal((await h.engine.view()).data.products[0].stock,1);
+  h.setOnline(true);assert.equal((await h.engine.sync()).status,'synced');cloud=await h.repo.read();assert.equal(cloud.sales.length,1);assert.equal(cloud.products[0].stock,1);assert.equal(cloud.audit[0].action,'sale.delete');
+});
+
+test('a shared location assigned offline follows a temporary order ID through sync',async t=>{
+  const h=await harness(t);h.setOnline(false);
+  const created=await h.engine.enqueue('sale.create',{values:{...sale().values,status:'Draft'}});
+  await h.engine.enqueue('location.assign',{target:'order',id:created.result.id,values:{map:'geo:5.6,-0.2'}});
+  assert.equal((await h.engine.view()).data.sales[0].status,'Draft');h.setOnline(true);assert.equal((await h.engine.sync()).status,'synced');
+  const cloud=await h.repo.read();assert.equal(cloud.sales.length,1);assert.equal(cloud.sales[0].status,'Draft');assert.equal(cloud.products[0].stock,2);assert.match(cloud.sales[0].deliveryTracking.map,/query=5.6%2C-0.2/);
+});
 test('forms opened with a temporary ID can still save after the parent entry syncs',async t=>{
   const h=await harness(t),contact=await h.engine.enqueue('customer.save',{values:{name:'New phone customer',phone:'0200000003'}});
   const localId=contact.result.customerId;await h.engine.sync();assert.ok((await h.engine.raw()).aliases[localId]);

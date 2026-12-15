@@ -29,18 +29,25 @@ test('dispatch allocates once; arrival and corrections do not consume stock agai
   assert.equal(s.deliveryTracking.riderName, 'Kojo');
   assert.throws(() => Business.applyDelivery(db, s, rider, allocate), /keep its arrival/);
 });
-test('invalid chronology, rider details and future times cannot change an order', () => {
+test('invalid chronology and future times cannot change an order', () => {
   const db = fixture(), s = db.sales[0], before = JSON.stringify(s);
   const allocate = () => { throw Error('must not allocate'); };
   for (const input of [
-    { leftAt: '2026-12-01T09:00Z' },
-    { riderName: 'Kojo', riderContact: '020', arrivedAt: '2026-12-01T09:00Z' },
+    { leftAt: 'not a time' },
     { riderName: 'Kojo', riderContact: '020', leftAt: '2026-12-01T10:00Z', arrivedAt: '2026-12-01T09:00Z' },
     { riderName: 'Kojo', riderContact: '020', leftAt: '2099-01-01T09:00Z' }
   ]) assert.throws(() => Business.applyDelivery(db, s, input, allocate));
   assert.equal(JSON.stringify(s), before);
   assert.equal(Business.applyDelivery(db,s,{riderName:'Kojo',riderContact:'020',leftAt:'2026-12-01T09:00Z'},()=>null),false);
   assert.equal(JSON.stringify(s), before);
+});
+
+test('delivery rider details and individual timestamps are optional',()=>{
+  const departure=Business.validateDelivery({leftAt:'2026-12-01T09:00Z'});
+  assert.equal(departure.riderName,'');assert.equal(departure.riderContact,'');
+  const arrival=Business.validateDelivery({arrivedAt:'2026-12-01T09:30Z',provider:'Bolt'});
+  assert.equal(arrival.leftAt,'');assert.equal(arrival.provider,'Bolt');assert.equal(Business.duration(arrival),null);
+  const db=fixture();let allocated=0;Business.applyDelivery(db,db.sales[0],arrival,()=>{allocated++;return [{batch:'b1',qty:2}]});assert.equal(allocated,1);assert.equal(db.sales[0].status,'Delivered');
 });
 test('date filters include boundaries and delivery activity independent of order date', () => {
   const r = Business.report(fixture(), '2026-12-01', '2026-12-01');
@@ -93,6 +100,11 @@ test('frontend renders delivery, report and document flows without changing stor
   assert.match(node('main').innerHTML,/Rider/); assert.match(node('main').innerHTML,/25 min/);
   vm.runInContext("deliveryForm('FH-1')",context);
   assert.match(node('modal').innerHTML,/Rider contact/); assert.match(node('modal').innerHTML,/datetime-local/);
+  assert.doesNotMatch(node('modal').innerHTML,/name="rider(?:Name|Contact)"[^>]*required/);
+  assert.match(node('modal').innerHTML,/Open Bolt/);assert.match(node('modal').innerHTML,/Copy destination/);
+  vm.runInContext("go('Sales','Orders')",context);assert.match(node('main').innerHTML,/View order/);assert.match(node('main').innerHTML,/Receipt/);assert.doesNotMatch(node('main').innerHTML,/Return \/ failed delivery/);
+  context.deviceState={aliases:{'local-order':'FH-1'}};vm.runInContext("orderDetail('local-order')",context);assert.match(node('modal').innerHTML,/FH-1/);assert.match(node('modal').innerHTML,/Payment history/);
+  vm.runInContext("inspect('b1')",context);for(const name of ['moisture','brix','refractiveIndex'])assert.match(node('modal').innerHTML,new RegExp('name="'+name+'"'));
   vm.runInContext("receipt('FH-1','Invoice')",context);
   assert.match(node('modal').innerHTML,/Download PDF/); assert.doesNotMatch(node('modal').innerHTML,/Share text file/);
   vm.runInContext("go('More','Reports')",context);

@@ -8,18 +8,20 @@ function customerOptions(){return db.customers.map(c=>[c.id,c.name+' · '+(c.pho
 function customerDiscoveryFields(c={}){return crmSelect('source','How did they hear about us?',[['','Not recorded'],...CRM.sources],c.source||'')+
   field('sourceDetails','Source details (optional — referrer, platform or event)','text',c.sourceDetails||'')+
   crmText('honeyUse','What do they use honey for? (optional)',c.honeyUse||'')+'<p class="muted">For example: tea and drinks, cooking, baking, wellness, skincare, gifts or resale. Record all uses they mention.</p>'}
+function locationField(value=''){return field('map','Delivery location','text',value)+`<div class="actions"><button type="button" class="text-button" onclick="LocationShare.help()">Get location from WhatsApp</button><button type="button" class="text-button" onclick="pasteLocation()">Paste link or coordinates</button></div><div id="location-share-help" class="booking-card" hidden></div><p class="muted">Open the WhatsApp pin in Maps, then Share → Focus Honey.</p>`;}
+async function pasteLocation(){try{const value=await navigator.clipboard.readText();$('field-map').value=CRM.locationLink(value);notice('Location link added.');}catch{notice('Paste the copied WhatsApp location into the location link field.');$('field-map').focus();}}
 function addCustomer(id){
   const c=db.customers.find(c=>c.id===id)||{};
   crmForm(id?'Edit contact':'New customer',field('name','Full name','text',c.name||'',true)+field('phone','Phone number','tel',c.phone||'',true)+
-    crmSelect('type','Customer type',['Individual','Business','Distributor'],c.type||'Individual')+
-    field('location','Location','text',c.location||'')+field('map','Google Maps link','url',c.map||'')+
+    field('location','Area or address (optional)','text',c.location||'')+locationField(c.map||'')+
+    `<details class="optional-fields"><summary>More customer details <span>optional</span></summary>`+crmSelect('type','Customer type',['Individual','Business','Distributor'],c.type||'Individual')+
     crmSelect('stage','Relationship stage',CRM.stages,id?CRM.stage(db,c):'Customer')+
     customerDiscoveryFields(c)+
     crmSelect('preferredChannel','Preferred contact method',['Call','WhatsApp','SMS'],c.preferredChannel||'WhatsApp')+
     field('interval','Usual refill interval (days)','number',c.interval||30)+field('birthday','Birthday (optional)','date',c.birthday||'')+
     crmSelect('consent','Opted in to marketing messages',['No','Yes'],c.consent||'No')+
     crmSelect('doNotContact','Do not contact',['No','Yes'],c.doNotContact?'Yes':'No')+
-    crmText('notes','Preferences and profile notes',c.notes||''),async v=>{const result=await runCommand('customer.save',{id,values:v});focusCustomer(result.customerId)});
+    crmText('notes','Preferences and profile notes',c.notes||'')+'</details>',async v=>{const result=await runCommand('customer.save',{id,values:v});focusCustomer(result.customerId)});
 }
 function logEnquiry(){
   crmForm('Log a new enquiry','<p>Capture the caller now, then follow up. An existing phone number keeps the same profile and history.</p>'+
@@ -75,7 +77,7 @@ function updateEnquiryStage(id){const c=db.customers.find(c=>c.id===id);crmForm(
 function crmContactActions(c){return `<div class="actions">${btn('View profile',`profile('${c.id}')`)}${c.doNotContact?'<span class="badge">Do not contact</span>':btn('Reach out',`contact('${c.id}')`)}</div>`}
 function customerSearchForm(){return `<form class="crm-search" onsubmit="event.preventDefault();customerSearch=document.getElementById('customer-search').value.trim();render()"><label class="sr-only" for="customer-search">Search contacts, sources or honey uses</label><input id="customer-search" type="search" placeholder="Search contacts, sources or honey uses" value="${esc(customerSearch)}"><button type="submit">Search</button>${customerSearch?btn('Clear',"customerSearch='';render()") :''}</form>`}
 function matchesContact(c){const text=[c.name,c.phone,c.location,c.notes,c.source,c.sourceDetails,c.honeyUse].join(' ').toLowerCase();return !customerSearch||text.includes(customerSearch.toLowerCase())||CRM.normalizePhone(c.phone).includes(CRM.normalizePhone(customerSearch)||'no-phone-search')}
-function crmFilter(items){return `<div class="tabs">${items.map(value=>`<button class="${filter===value?'active':''}" onclick="filter='${value}';render()">${value}</button>`).join('')}</div>`}
+function crmFilter(items){return `<div class="tabs filter-tabs">${items.map(value=>`<button class="${filter===value?'active':''}" onclick="filter='${value}';render()">${typeof orderStatus==='function'?orderStatus(value):value}</button>`).join('')}</div>`}
 function customerWorkspace(){
   if(tab==='Profile')return customerProfile();
   const stats=CRM.summary(db);
@@ -104,18 +106,18 @@ function customerWorkspace(){
 function customerProfile(){
   const c=db.customers.find(c=>c.id===selectedCustomerId);if(!c)return header('Customer profile','Select a contact to see their history.',btn('Contact directory',"go('Customers')"));
   const m=CRM.metrics(db,c),followups=db.followUps.filter(f=>f.customer===c.id),feedback=db.feedback.filter(f=>f.customer===c.id),interactions=db.interactions.filter(i=>i.customer===c.id);
-  const actions=btn('Back',"go('Customers')")+btn('Edit profile',`addCustomer('${c.id}')`)+(c.doNotContact?'':btn('Reach out',`contact('${c.id}')`,true));
+  const actions=btn('Back',"go('Customers')")+btn('Edit profile',`addCustomer('${c.id}')`)+btn('New order',`sale('${c.id}')`,true);
   const info=`<dl class="crm-details"><div><dt>Phone</dt><dd>${esc(c.phone||'Not recorded')}</dd></div><div><dt>Location</dt><dd>${esc(c.location||'Not recorded')}</dd></div><div><dt>Stage</dt><dd>${esc(CRM.stage(db,c))}</dd></div><div><dt>How they heard about us</dt><dd>${esc(c.source||'Not recorded')}</dd></div><div><dt>Source details</dt><dd>${esc(c.sourceDetails||'Not recorded')}</dd></div><div><dt>Honey uses</dt><dd class="crm-notes">${esc(c.honeyUse||'Not recorded')}</dd></div><div><dt>Preferred contact</dt><dd>${esc(c.preferredChannel||'WhatsApp')}</dd></div><div><dt>Marketing opt-in</dt><dd>${esc(c.consent||'No')}</dd></div><div><dt>Contact preference</dt><dd>${c.doNotContact?'Do not contact':'Contact allowed'}</dd></div><div><dt>Birthday</dt><dd>${esc(c.birthday||'Not recorded')}</dd></div></dl>${c.map&&/^https?:\/\//i.test(c.map)?`<a href="${esc(c.map)}" target="_blank" rel="noopener">Open delivery map</a>`:''}${c.notes?`<p class="crm-notes">${esc(c.notes)}</p>`:''}`;
   const frequency=row('Last purchase',m.lastPurchase||'No completed purchases')+row('Average frequency',m.averageDays?'Every '+m.averageDays+' days across '+m.purchaseDays+' purchase dates':'Needs at least two separate purchase dates')+row('Next expected purchase',(m.nextExpected||'No estimate yet')+(m.nextExpected?' ? '+m.confidence:''))+row('Last outbound contact',m.lastContact||'Not recorded')+(m.hasOpenOrder?row('Outreach','Refill suggestion paused while an order is open'):'')+row('Favourite product',esc(m.favourite||'No completed purchases'))+row('Relationship',esc(m.segment))+(!m.purchases?'<p class="muted">Buying patterns will appear after completed deliveries.</p>':m.averageDays?'':`<p class="muted">With one purchase date, the next date uses the usual ${Number(c.interval)||30}-day interval. Estimates are a guide.</p>`);
-  const timeline=[...interactions.map(i=>({date:i.date,title:(i.kind==='Enquiry'?'Enquiry':'Conversation')+' · '+i.channel,notes:i.notes,meta:i.direction||'Inbound'})),...db.sales.filter(s=>s.customer===c.id).map(s=>({date:s.date,title:'Order '+s.id,notes:s.name+' × '+s.qty+' · '+money(s.total),meta:s.status})),...feedback.map(f=>({date:f.date,title:'Feedback · '+f.category,notes:f.notes,meta:f.status+(f.rating?' · '+f.rating+'/5':'')}))].sort((a,b)=>b.date.localeCompare(a.date));
+  const timeline=[...interactions.map(i=>({date:i.date,title:(i.kind==='Enquiry'?'Enquiry':'Conversation')+' · '+i.channel,notes:i.notes,meta:i.direction||'Inbound'})),...feedback.map(f=>({date:f.date,title:'Feedback · '+f.category,notes:f.notes,meta:f.status+(f.rating?' · '+f.rating+'/5':'')}))].sort((a,b)=>b.date.localeCompare(a.date));
   return header(esc(c.name),esc(c.type||'Individual')+' · '+esc(CRM.stage(db,c)),actions)+
-    `<div class="cards">${card('Completed purchases',m.purchases)}${card('Delivered sales',money(m.deliveredSales))}${card('Outstanding',money(m.outstanding))}${card('Days since purchase',m.daysSince===null?'—':m.daysSince)}</div>`+
-    `<div class="grid">${panel('Profile',info)}${panel('Buying patterns',frequency)}</div>`+
-    `<div class="actions crm-spaced">${btn('Log conversation',`logConversation('${c.id}')`)}${btn('Schedule follow-up',`scheduleFollowUp('${c.id}')`)}${btn('Record feedback',`addFeedback('${c.id}')`)}${c.doNotContact?'':btn('Request feedback',`contact('${c.id}','feedback')`)}${btn('New order',`sale('${c.id}')`)}</div>`+
-    panel('Follow-ups',followups.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)).map(f=>followUpRow(f)).join(''))+
-    panel('Feedback',feedback.slice().reverse().map(f=>feedbackRow(f,false)).join(''))+
-    panel('Relationship history',timeline.map(i=>row(esc(i.title),`${esc(i.date)} · ${esc(i.meta)}<div class="crm-notes">${esc(i.notes)}</div>`)).join(''))+
-    panel('Orders & documents',db.sales.filter(s=>s.customer===c.id).slice().reverse().map(s=>row(esc(s.id),esc(s.date)+' · '+esc(s.status)+' · '+money(s.total),`<div class="actions">${btn('Invoice',`receipt('${s.id}','Invoice')`)}${btn('Payments',`paymentHistory('${s.id}')`)}</div>`)).join(''));
+    `<div class="customer-basics"><span>${esc(c.phone||'No phone')}</span><span>${esc(c.location||'No location yet')}</span><span>${m.purchases} completed purchases</span><span>${money(m.outstanding)} outstanding</span></div>`+
+    panel('Orders',db.sales.filter(s=>s.customer===c.id).slice().reverse().map(orderRow).join(''),'No orders yet. Create their first order above.')+
+    `<div class="actions crm-spaced">${c.doNotContact?'':btn('Reach out',`contact('${c.id}')`)}${btn('Log conversation',`logConversation('${c.id}')`)}${btn('Schedule follow-up',`scheduleFollowUp('${c.id}')`)}${btn('Record feedback',`addFeedback('${c.id}')`)}</div>`+
+    (followups.length?panel('Follow-ups',followups.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)).map(f=>followUpRow(f)).join('')):'')+
+    (feedback.length?panel('Feedback',feedback.slice().reverse().map(f=>feedbackRow(f,false)).join('')):'')+
+    (timeline.length?`<details class="panel"><summary>Conversations & feedback history</summary>${timeline.map(i=>row(esc(i.title),`${esc(i.date)} · ${esc(i.meta)}<div class="crm-notes">${esc(i.notes)}</div>`)).join('')}</details>`:'')+
+    `<details class="panel"><summary>Customer details</summary><div class="crm-spaced">${info}</div></details><details class="panel"><summary>Buying patterns & refill estimate</summary>${frequency}</details>`;
 }
 function followUpRow(f){
   const c=db.customers.find(c=>c.id===f.customer);if(!c)return '';

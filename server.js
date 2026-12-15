@@ -66,7 +66,7 @@ function createHandler(options={}){
         throw new AppError('Not found.',404);
       }
       if(req.method==='GET'){
-        const fixed={'/':'index.html','/login':'login.html','/login.html':'login.html','/login.js':'login.js','/app.js':'app.js','/business.js':'business.js','/crm.js':'crm.js','/customers.js':'customers.js','/operations.js':'operations.js','/reports.js':'reports.js'};
+        const fixed={'/':'index.html','/login':'login.html','/login.html':'login.html','/login.js':'login.js','/app.js':'app.js','/business.js':'business.js','/crm.js':'crm.js','/customers.js':'customers.js','/location-share.js':'location-share.js','/operations.js':'operations.js','/reports.js':'reports.js'};
         const brand=pathname.match(/^\/assets\/brand\/(logo\.png|wordmark\.png|brand\.css|inter-(?:400|600)\.ttf|playfair-display-(?:400|600)\.ttf)$/);
         const icons=pathname.match(/^\/assets\/icons\/(icon-192\.png|icon-512\.png|apple-touch-icon\.png)$/);
         const pwa={'/index.html':'index.html','/sw.js':'sw.js','/pwa.js':'pwa.js','/offline-store.js':'offline-store.js','/offline-core.js':'offline-core.js','/manifest.webmanifest':'manifest.webmanifest','/update.html':'update.html','/update.js':'update.js'};

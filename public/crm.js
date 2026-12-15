@@ -20,6 +20,25 @@
     return db;
   }
   function normalizePhone(value){let n=String(value||'').replace(/\D/g,'');if(n.startsWith('00233'))n=n.slice(2);if(n.startsWith('0')&&n.length===10)n='233'+n.slice(1);return n;}
+  function locationLink(value){
+    const text=String(value||'').trim();if(!text)return '';
+    const coordinates=text.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+    const geo=text.match(/^geo:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:\?([^\s]*))?$/i);
+    if(coordinates||geo){
+      let latitude=Number((coordinates||geo)[1]),longitude=Number((coordinates||geo)[2]);
+      if(geo?.[3]){
+        const query=new URLSearchParams(geo[3]).get('q'),point=query?.match(/^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)(?:\s*\([^)]*\))?$/);
+        if(point){latitude=Number(point[1]);longitude=Number(point[2]);}
+        else if(query&&latitude===0&&longitude===0)return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(query);
+      }
+      if(Math.abs(latitude)>90||Math.abs(longitude)>180)throw validationError('These location coordinates are outside the valid range.');
+      return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(latitude+','+longitude);
+    }
+    const match=text.match(/https?:\/\/[^\s<>]+/i);
+    const candidate=(match?match[0]:text).replace(/[),.;]+$/,'');
+    try{const url=new URL(candidate);if(!['https:','http:'].includes(url.protocol)||url.username||url.password)throw Error();return url.href;}
+    catch{throw validationError('Share a place from Maps, or paste its full location link or coordinates.');}
+  }
   function contactByPhone(db,phone,except){const n=normalizePhone(phone);return n?db.customers.find(c=>c.id!==except&&normalizePhone(c.phone)===n):undefined;}
   function stage(db,c){return db.sales.some(s=>s.customer===c.id&&!['Draft','Cancelled','Returned'].includes(s.status))?'Customer':c.stage||'Customer';}
   function metrics(db,c,on=day()){
@@ -44,7 +63,7 @@
     const lapsed=Boolean(nextExpected&&gap(nextExpected,on)>=interval);
     const products=new Map();for(const s of delivered)products.set(s.name,(products.get(s.name)||0)+Number(s.qty||0));
     return {orders:orders.length,purchases:delivered.length,purchaseDays:dates.length,deliveredSales:delivered.reduce((a,s)=>a+Number(s.total||0),0),
-      outstanding:orders.reduce((a,s)=>a+Number(s.total||0)-Number(s.paid||0),0),averageDays,lastPurchase,nextExpected,daysSince,
+      outstanding:orders.filter(s=>!['Draft','Cancelled','Returned'].includes(s.status)).reduce((a,s)=>a+Number(s.total||0)-Number(s.paid||0),0),averageDays,lastPurchase,nextExpected,daysSince,
       favourite:[...products].sort((a,b)=>b[1]-a[1])[0]?.[0]||'',refillDue,lapsed,lastContact,hasOpenOrder,quantityInterval,
       confidence:dates.length>=5?'Established pattern':dates.length>=3?'Developing pattern':'Early estimate',
       segment:!delivered.length?'No completed purchases':lapsed?'Lapsed':refillDue?'Refill due':dates.length>1?'Repeat customer':'First purchase'};
@@ -58,7 +77,7 @@
     for(const key of ['sourceDetails','honeyUse']){
       if(value[key]!==undefined){value={...value,[key]:String(value[key]).trim()};if(value[key].length>4000)throw validationError('Keep '+(key==='honeyUse'?'honey uses':'source details')+' within 4000 characters.');}
     }
-    return {...value,name,phone,doNotContact:value.doNotContact===true||value.doNotContact==='Yes'};
+    return {...value,...(value.map!==undefined?{map:locationLink(value.map)}:{}),name,phone,doNotContact:value.doNotContact===true||value.doNotContact==='Yes'};
   }
   function saveContact(db,value,id){
     initialize(db);const v=validateContact(value),existing=id?db.customers.find(c=>c.id===id):null;
@@ -158,5 +177,5 @@
     for(const f of db.feedback){requireContact(db,f.customer);if(!validDate(f.date)||!['Open','Resolved'].includes(f.status)||!['Product','Delivery','Service','Other'].includes(f.category)||!String(f.notes||'').trim()||(f.rating!==null&&(!Number.isInteger(f.rating)||f.rating<1||f.rating>5)))throw validationError('Invalid feedback record.');if(f.orderId&&!db.sales.some(s=>s.id===f.orderId&&s.customer===f.customer))throw validationError('Feedback order does not belong to this customer.');}
     return db;
   }
-  return {stages,channels,sources,uid,day,validDate,addDays,initialize,normalizePhone,stage,metrics,saveContact,schedule,interaction,enquiry,completeFollowUp,feedback,resolveFeedback,queue,summary,exportRows,validateRecords};
+  return {stages,channels,sources,uid,day,validDate,addDays,initialize,normalizePhone,locationLink,stage,metrics,saveContact,schedule,interaction,enquiry,completeFollowUp,feedback,resolveFeedback,queue,summary,exportRows,validateRecords};
 });

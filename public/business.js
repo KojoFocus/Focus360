@@ -18,9 +18,8 @@
     return Number.isFinite(minutes) && minutes >= 0 ? Math.round(minutes) : null;
   }
   function validateDelivery(value, now = Date.now()) {
-    const d = { riderName: String(value.riderName || '').trim(), riderContact: String(value.riderContact || '').trim(), leftAt: value.leftAt || '', arrivedAt: value.arrivedAt || '' };
-    if ((d.leftAt || d.arrivedAt) && (!d.riderName || !d.riderContact)) throw validationError('Enter the rider name and contact before recording delivery times.');
-    if (d.arrivedAt && !d.leftAt) throw validationError('Record the departure time before the arrival time.');
+    const d = { provider: String(value.provider || ''), location: String(value.location || '').trim(), map: String(value.map || '').trim(), riderName: String(value.riderName || '').trim(), riderContact: String(value.riderContact || '').trim(), leftAt: value.leftAt || '', arrivedAt: value.arrivedAt || '' };
+    if(!['','Bolt','Yango','Uber','Other','Customer pickup'].includes(d.provider))throw validationError('Choose a delivery service.');
     for (const key of ['leftAt', 'arrivedAt']) {
       if (d[key]) {
         const time = Date.parse(d[key]);
@@ -29,14 +28,14 @@
         d[key] = new Date(time).toISOString();
       }
     }
-    if (d.arrivedAt && d.arrivedAt < d.leftAt) throw validationError('Arrival must be at or after departure.');
+    if (d.arrivedAt && d.leftAt && d.arrivedAt < d.leftAt) throw validationError('Arrival must be at or after departure.');
     return d;
   }
   function applyDelivery(db, sale, input, allocate, now) {
     const d = validateDelivery(input, now);
     if (sale.deliveryTracking?.leftAt && !d.leftAt) throw validationError('A dispatched order must keep its departure time.');
     if (sale.deliveryTracking?.arrivedAt && !d.arrivedAt) throw validationError('A completed delivery must keep its arrival time.');
-    if (d.leftAt && sale.status !== 'Delivered' && !(sale.allocations || []).length) {
+    if ((d.leftAt || d.arrivedAt) && sale.status !== 'Delivered' && !(sale.allocations || []).length) {
       const allocations = allocate(Number(sale.product), Number(sale.qty));
       if (!allocations) return false;
       sale.allocations = allocations;

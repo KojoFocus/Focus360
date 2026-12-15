@@ -1,6 +1,7 @@
 let offlineEngine=null,deviceState=null,deviceIssue=null,deviceNetwork='connecting',deviceSyncing=false,deviceRefreshTimer=null,deviceInstallPrompt=null,deviceRegistration=null,deviceListeners=false,deviceSyncPromise=null,deviceLocked=false;
 const operationNames={'customer.save':'Save customer profile','enquiry.create':'Log enquiry','customer.stage':'Update relationship','interaction.create':'Log conversation','followup.create':'Schedule follow-up','followup.complete':'Complete follow-up','followup.cancel':'Cancel follow-up','feedback.create':'Record feedback','feedback.resolve':'Resolve feedback','supplier.create':'Add supplier','product.update':'Update product','expense.create':'Record expense','settings.update':'Update preferences','campaign.create':'Create campaign draft','sale.create':'Create order','sale.confirm':'Confirm order','sale.cancel':'Cancel order','sale.return':'Record return','payment.record':'Record payment','payment.refund':'Record refund','delivery.update':'Update delivery','batch.receive':'Receive honey','batch.inspect':'Inspect batch','batch.hold':'Hold batch','stock.package':'Package honey','stock.releaseReturn':'Release returned stock'};
 const deviceChannel=typeof BroadcastChannel!=='undefined'?new BroadcastChannel('focus360-device'):null;
+Object.assign(operationNames,{'sale.delete':'Delete mistaken order','batch.delete':'Delete mistaken batch','sale.confirm':'Prepare order','location.assign':'Attach shared location'});
 function deviceChanged(){deviceChannel?.postMessage({type:'changed'});clearTimeout(deviceRefreshTimer);deviceRefreshTimer=setTimeout(()=>refreshDevice().catch(()=>{}),100);}
 function initialiseDevice(){if(!offlineEngine)offlineEngine=FocusOffline.createEngine({store:FocusStore.createStore(),changed:deviceChanged});return offlineEngine;}
 async function deviceFetch(url,options={}){return FocusOffline.fetchJson(url,options);}
@@ -15,6 +16,7 @@ async function refreshDevice(){
   if(typeof selectedCustomerId!=='undefined')selectedCustomerId=deviceState.aliases?.[selectedCustomerId]||selectedCustomerId;
   if(typeof selectedCustomerId!=='undefined'&&selectedCustomerId&&!db.customers.some(c=>c.id===selectedCustomerId)){selectedCustomerId='';if(page==='Customers')tab='All customers';}
   render();const footer=document.querySelector('aside .foot');if(footer)footer.innerHTML=`${esc(currentUser.name)}<br>${btn('Sign out','signOut()')}`;
+  if(typeof LocationShare!=='undefined')LocationShare.offer();
 }
 function lockedDevice(message){deviceLocked=true;$('main').innerHTML=header('Connect to sign in',esc(message))+panel('Your entries stay on this device','<p>Connect to the internet and sign in with the same account to continue.</p><a href="/login">Sign in</a>');}
 async function startWorkspace(){

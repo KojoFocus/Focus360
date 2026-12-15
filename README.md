@@ -28,18 +28,24 @@ The browser submits named operations to POST /api/commands. Transactions commit 
 
 - Log an enquiry, conversation and follow-up date. Equivalent Ghanaian phone numbers share a profile.
 - Record how customers heard about Focus Honey, referral/source details and what they use honey for. These optional fields appear on profiles, in contact search and in customer/enquiry CSV exports. Enquiry contact method is recorded separately from acquisition source.
-- Save an order as a draft or confirm it to reserve approved stock. Multiple products can be included.
+- New order has three steps: choose or add a customer, add products, then review. Creating an order sets aside approved stock; Save for later keeps a draft without reserving stock. New customer details and the order save in the same transaction, and matching phone numbers reuse the existing profile.
 - Record payments independently, each with its own date, method, receipt reference and amount.
-- Record rider name/contact, departure and arrival. Held batches cannot be dispatched or delivered.
+- On Android, open a WhatsApp location pin in Maps, choose Share, then Focus Honey. The installed Chrome app registers as a share target. Choose a customer, an open order (including drafts), or start a new order; review and apply the location without copying a link. Incoming shares remain in that window through sign-in, and cancelling a new order keeps the location available to use later. Nothing is attached automatically. Updated sharing registration depends on Chrome/the installed WebAPK receiving the new manifest; verify on the target phone. See [Chrome's share target documentation](https://developer.chrome.com/docs/capabilities/web-apis/web-share-target).
+- Pasting remains available for full Maps links, plain coordinates or Android geo links. Direct incoming sharing is not available in the iPhone web app. Delivery has Bolt, Yango and Uber handoff links with a copy-destination action. Booking and fare confirmation happen with the provider; there is no in-app provider API integration or automatic dispatch.
+- Update delivery to On the way or Delivered without rider details or timestamps. Rider name, contact, departure and arrival are optional. Supplied times must be valid and chronological; held batches cannot be dispatched or delivered.
 - Cancel an undispatched order to release stock; refund recorded payments first.
 - Return delivered goods or failed deliveries to quarantine. Document inspection before releasing returned stock.
 - Capture feedback, resolve it, and schedule the next customer action.
+
+Order lists use one View order action and a direct receipt shortcut when payments exist. Customer profiles show orders once, with optional profile details, buying patterns and conversation history collapsed. Recording a payment opens its receipt.
+
+Owners can delete mistaken unpaid, undispatched orders and unused batches. Deleting an order releases any reservation once. Records with payments/refunds, linked feedback or dispatch history cannot be deleted; batches with packaging or allocations retain their trace history. Removed records and inspections are copied into audit activity, and order/batch numbers are not reused. Deletions run through the same transactional command and offline sync path as other changes. No existing records are removed automatically.
 
 Receipts acknowledge individual payments. Migrated cumulative balances are labelled opening balances because original payment dates cannot be reconstructed. Refunds are separate entries and cannot exceed net payments.
 
 ## Quality control
 
-New honey starts pending inspection. Approval requires moisture within the configured acceptance criterion and acceptable observations. Brix alone cannot release a batch. Failed checks cannot be overridden with a confirmation dialog. Each inspection retains its inspector, date, findings, decision and optional lab reference.
+New honey starts pending inspection. Moisture, Brix and refractive index have separate fields and can all be recorded in one inspection. Approval requires a moisture reading within the configured acceptance criterion and acceptable observations. Brix or refractive index alone cannot release a batch. Failed checks cannot be overridden with a confirmation dialog. Each inspection retains its inspector, date, findings, decision and optional lab reference. Earlier single-scale inspections remain readable.
 
 A batch hold blocks remaining packaged stock and affected reservations. History and trace lists affected orders and customer profiles. This workflow records checks; it does not certify authenticity or food safety. The business must establish its testing and release procedures with appropriate laboratory support.
 
