@@ -6,7 +6,9 @@ let db={customers:[],sales:[],products:[],batches:[],moves:[],payments:[],inspec
 let currentUser=null,page='Home',tab='',filter='All';
 const pendingCommands=new Map();
 function btn(label,handler,primary=false){return `<button ${primary?'class="primary"':''} onclick="${esc(handler)}">${label}</button>`}
-function header(title,subtitle,actions=''){return `<div class="top"><div><h1>${title}</h1><p style="margin:0">${subtitle}</p></div><div class="actions">${actions}</div></div>`}
+function header(title,subtitle='',actions=''){return `<div class="top"><div><h1>${title}</h1>${subtitle?`<p>${subtitle}</p>`:''}</div>${actions?`<div class="actions">${actions}</div>`:''}</div>`}
+function detailsPanel(title,body){return `<details class="panel"><summary>${title}</summary><div class="details-body">${body}</div></details>`;}
+function moreActions(body){return `<details class="more-actions"><summary>More</summary><div class="actions">${body}</div></details>`;}
 function card(label,value){return `<div class="card"><small>${label}</small><div class="value">${value}</div></div>`}
 function row(title,subtitle,actions=''){return `<div class="row"><div><strong>${title}</strong><div class="muted">${subtitle}</div></div>${actions}</div>`}
 function panel(title,body,empty='Nothing to follow up here yet.'){return `<section class="panel"><h2>${title}</h2>${body||`<div class="empty">${empty}</div>`}</section>`}
@@ -18,7 +20,7 @@ function notice(message){let node=$('app-notice');if(!node)return;node.textConte
 function form(title,body,submit,options={}){
   if($('modal').open)$('modal').close();
   const label=options.submitLabel||'Save';
-  $('modal').innerHTML=`<h2>${title}</h2><form id="form">${body}<p id="form-error" class="form-error" role="alert"></p><div id="form-actions" class="actions crm-spaced"><button id="form-submit" class="primary" type="submit">${esc(label)}</button><button type="button" onclick="modal.close()">Cancel</button></div></form>`;
+  $('modal').innerHTML=`<h2>${title}</h2><form id="form">${body}<p id="form-error" class="form-error" role="alert"></p><div id="form-actions" class="actions crm-spaced">${options.actions||''}<button id="form-submit" class="primary" type="submit">${esc(label)}</button><button type="button" onclick="modal.close()">Cancel</button></div></form>`;
   $('modal').showModal();
   $('form').onsubmit=async event=>{
     event.preventDefault();const button=$('form-submit');if(button.disabled)return;
@@ -57,7 +59,7 @@ function whatsapp(c,message){if(c.doNotContact){notice('This contact is marked d
 function sendChannel(c,message,channel){if(!c?.phone){notice('Add a phone number first.');return}if(c.doNotContact){notice('This contact is marked do not contact.');return}if(channel==='WhatsApp')whatsapp(c,message);else location.href='sms:+'+CRM.normalizePhone(c.phone)+'?body='+encodeURIComponent(message)}
 function sendIndividual(id,channel){const message=$('individualMessage').value.trim();if(message)sendChannel(db.customers.find(c=>c.id===id),message,channel)}
 function chooseMessage(){if(!db.customers.length){addCustomer();return}form('Choose a contact',select('customer','Customer',customerOptions()),value=>{setTimeout(()=>contact(value.customer),0)})}
-function campaign(){form('Campaign draft',field('name','Campaign name','text','',true)+select('audience','Audience',['All opted-in customers','Due for refill','Distributors','By location'])+field('location','Location filter (if applicable)')+select('channel','Channel',['WhatsApp','SMS'])+crmText('message','Message','Hi {first_name}, hope you are doing well!',true)+field('date','Planned date','date',today(),true)+select('repeat','Repeat preference',['Once','Monthly','Every two months']),values=>runCommand('campaign.create',{values}))}
+function campaign(){form('Campaign draft',field('name','Campaign name','text','',true)+crmText('message','Message','Hi {first_name}, hope you are doing well!',true)+select('audience','Send to',['All opted-in customers','Due for refill','Distributors','By location'])+field('location','Area (for location audience)')+select('channel','Send using',['WhatsApp','SMS'])+`<details class="optional-fields"><summary>Date & repeat</summary>`+field('date','Planned date','date',today(),true)+select('repeat','Repeat preference',['Once','Monthly','Every two months'])+'</details>',values=>runCommand('campaign.create',{values}))}
 function preview(id){
   const c=db.campaigns.find(c=>String(c.id)===String(id));
   const recipients=db.customers.filter(x=>x.consent==='Yes'&&!x.doNotContact&&(c.audience==='All opted-in customers'||c.audience==='Due for refill'&&due(x)||c.audience==='Distributors'&&x.type==='Distributor'||c.audience==='By location'&&String(x.location||'').toLowerCase().includes(c.location.toLowerCase())));
@@ -72,13 +74,14 @@ function localInput(value){if(!value)return '';const d=new Date(value);return ne
 function stampDelivery(name){$('field-'+name).value=localInput(new Date().toISOString());deliveryTimeChanged(name)}
 function homeView(){
   const stats=CRM.summary(db),open=db.sales.filter(s=>['Pending','Draft','Confirmed','Out for delivery'].includes(s.status)),outstanding=db.sales.filter(s=>!['Draft','Cancelled','Returned'].includes(s.status)).reduce((n,s)=>n+s.total-s.paid,0);
-  const inspection=db.batches.filter(b=>b.status!=='Approved'),bulk=db.batches.filter(b=>b.status==='Approved').reduce((n,b)=>n+b.remaining,0),stock=db.products.reduce((n,p)=>n+p.stock*p.litres,0);
-  return header('Today','Keep orders moving and customers coming back.',btn('+ Log enquiry','logEnquiry()')+btn('+ New order','sale()',true))+
-    `<div class="cards">${card('Follow-ups due',stats.dueFollowUps)}${card('Open orders',open.length)}${card('Outstanding',money(outstanding))}${card('Available honey',(bulk+stock).toLocaleString()+' L')}</div>`+
-    panel('Your next actions',CRM.queue(db).filter(f=>f.dueDate<=today()).slice(0,6).map(f=>followUpRow(f)).join('')+inspection.slice(0,4).map(b=>row(esc(b.id),esc(b.status)+' · '+esc(b.supplier),btn('Quality review',`traceBatch('${b.id}')`))).join(''),'All caught up. New follow-ups and quality reviews will appear here.')+
-    panel('Orders to move forward',open.slice(-6).reverse().map(s=>orderRow(s)).join(''),'Your next order starts with New order.')+
-    panel('Customer opportunities',db.customers.filter(due).slice(0,6).map(c=>row(esc(c.name),'Expected refill '+prediction(c),crmContactActions(c))).join(''),'No refills are currently due.')+
-    panel('Feedback to address',db.feedback.filter(f=>f.status==='Open').slice(0,4).map(f=>feedbackRow(f)).join(''),'No open feedback.');
+  const inspection=db.batches.filter(b=>b.status!=='Approved'),followups=CRM.queue(db).filter(f=>f.dueDate<=today()),feedback=db.feedback.filter(f=>f.status==='Open'),refills=db.customers.filter(due);
+  const attention=followups.slice(0,4).map(f=>followUpRow(f)).join('')+inspection.slice(0,3).map(b=>row(esc(b.id),esc(b.status),btn('Check batch',`traceBatch('${b.id}')`))).join('');
+  return header('Today','',btn('New order','sale()',true))+
+    `<div class="cards">${card('Open orders',open.length)}${card('To collect',money(outstanding))}${card('Follow-ups due',stats.dueFollowUps)}</div>`+
+    (attention?panel('Needs attention',attention):'')+
+    panel('Open orders',open.slice(-5).reverse().map(s=>orderRow(s)).join('')+(open.length>5?btn('All orders',"go('Sales')"):''),'No open orders. Create an order to get started.')+
+    (refills.length?detailsPanel('Refills to check · '+refills.length,refills.slice(0,5).map(c=>row(esc(c.name),'Expected '+prediction(c),crmContactActions(c))).join('')):'')+
+    (feedback.length?detailsPanel('Feedback to review · '+feedback.length,feedback.slice(0,4).map(f=>feedbackRow(f)).join('')):'');
 }
 function orderRow(s){
   const payments=db.payments.filter(p=>p.sale===s.id&&p.kind==='Payment');
@@ -86,7 +89,7 @@ function orderRow(s){
   return `<article class="order-card"><div><div class="order-card-title"><strong>${customerName(s.customer)}</strong><span class="badge">${esc(orderStatus(s.status))}</span></div><p class="muted">${esc(s.id)} · ${esc(s.date)}</p><p>${esc(s.items?.map(i=>i.name+' × '+i.qty).join(', ')||s.name)}</p><div class="order-card-amount"><strong>${money(s.total)}</strong><span class="muted">${['Cancelled','Returned'].includes(s.status)?'':s.paid>=s.total?'Paid in full':money(s.total-s.paid)+' to collect'}</span></div></div><div class="actions">${actions}</div></article>`;
 }
 function salesView(){
-  let html=header('Orders','Take an order, collect payment and arrange delivery.',btn('+ New order','sale()',true))+tabs(['Orders','Deliveries','Receipts','Expenses']);
+  let html=header('Orders','',btn('New order','sale()',true))+tabs(['Orders','Deliveries','Receipts','Expenses']);
   if(tab==='Deliveries')return html+deliveryPanel();
   if(tab==='Expenses')return html+panel('Expenses',btn('+ Expense','expenseForm()',true)+db.expenses.slice().reverse().map(e=>row(esc(e.name),esc(e.date),money(e.amount))).join(''));
   if(tab==='Receipts')return html+panel('Payment receipts',db.payments.filter(p=>p.kind==='Payment').slice().reverse().map(p=>row(esc(p.reference),`${esc(p.date)} · ${customerName(db.sales.find(s=>s.id===p.sale)?.customer)} · ${money(p.amount)}`,btn('Receipt PDF',`receipt('${p.sale}','Receipt','${p.id}')`))).join(''),'Record a payment to create a receipt.');
@@ -95,14 +98,19 @@ function salesView(){
 }
 function inventoryView(){
   const bulk=db.batches.filter(b=>b.status==='Approved').reduce((n,b)=>n+b.remaining,0),reserved=db.sales.filter(s=>s.status==='Confirmed').reduce((n,s)=>n+s.qty,0),quarantine=db.moves.filter(l=>l.status==='Quarantined').reduce((n,l)=>n+l.remaining,0);
-  let html=header('Stock & quality','Receive, inspect and release honey before it can leave.',btn('+ Receive honey','receive()',true)+btn('Package honey','pack()'))+tabs(['Stock','Batches','Packaging history']);
+  let html=header('Stock','',btn('Receive honey','receive()',true)+btn('Package honey','pack()'))+tabs(['Stock','Batches','Packaging history']);
   if(tab==='Batches')return html+panel('Batches',db.batches.slice().reverse().map(b=>row(esc(b.id)+' · '+esc(b.supplier),`${b.remaining} L bulk remaining · ${esc(b.status)}`,btn('View batch',`traceBatch('${b.id}')`))).join(''),'Receive honey to add your first batch.');
   if(tab==='Packaging history')return html+panel('Packaging lots',db.moves.slice().reverse().map(l=>row(esc(l.batch)+' · '+esc(db.products[l.product]?.name),`${l.qty} packed · ${l.remaining} unallocated · ${esc(l.status)} · ${esc(l.date)}`,l.status==='Quarantined'?btn('Inspect & release',`releaseReturn('${l.id}')`):'')).join(''));
-  return html+`<div class="cards">${card('Approved bulk',bulk+' L')}${card('Reserved containers',reserved)}${card('Returned in quarantine',quarantine)}${card('Batches on hold',db.batches.filter(b=>b.status!=='Approved').length)}</div>`+panel('Available to sell',db.products.map((p,i)=>row(esc(p.name),money(p.price),p.stock+' containers')).join(''));
+  const checks=db.batches.filter(b=>b.status!=='Approved');
+  return html+panel('Ready to sell',db.products.map(p=>row(esc(p.name),money(p.price),`<strong>${p.stock} containers</strong>`)).join(''))+
+    (checks.length?panel('Needs inspection',checks.map(b=>row(esc(b.id),esc(b.status),btn('Check batch',`traceBatch('${b.id}')`))).join('')):'')+
+    detailsPanel('Stock totals',row('Approved bulk',bulk+' L')+row('Reserved containers',reserved)+row('Returned in quarantine',quarantine));
 }
 function moreView(){
-  let html=header('Workspace','Your device, suppliers and business preferences.')+tabs(['Device & sync','Messaging','Suppliers','Settings','Activity']);
-  if((tab==='Device & sync'||!tab)&&typeof devicePanel==='function')return html+devicePanel();
+  const sections=[['Reports','Sales and downloads',"go('Reports')"],['Messaging','Messages and campaigns',"go('More','Messaging')"],['Suppliers','Supplier contacts',"go('More','Suppliers')"],['Settings','Prices, preferences and backup',"go('More','Settings')"],['Device & sync','Offline access and installation',"go('More','Device & sync')"],['Activity','Recent changes',"go('More','Activity')"]];
+  if(!tab)return header('More')+`<div class="page-menu">${sections.map(([name,description,action])=>`<button onclick="${esc(action)}"><strong>${name}</strong><span>${description}</span><span aria-hidden="true">›</span></button>`).join('')}</div>`;
+  let html=header(tab,'',btn('Back to More',"go('More')"));
+  if(tab==='Device & sync'&&typeof devicePanel==='function')return html+devicePanel();
   if(tab==='Suppliers')return html+panel('Suppliers',btn('+ Supplier','supplierForm()',true)+db.suppliers.map(s=>row(esc(s.name),esc(s.phone)+' · '+esc(s.location))).join(''));
   if(tab==='Settings')return html+panel('Retail pricing',db.products.map((p,i)=>row(esc(p.name),money(p.price),btn('Edit',`editProduct(${i})`))).join(''))+panel('Customer follow-up preferences',row('Refill lead time',db.settings.lead+' days')+row('Usual check-in interval',db.settings.interval+' days')+btn('Edit preferences','preferencesForm()'))+panel('Backup',btn('Download business backup','backup()')+'<p class="muted">Backups contain customer records. Keep them in a private location.</p>');
   if(tab==='Activity')return html+panel('Recent activity',(db.audit||[]).map(a=>row(esc(typeof operationNames!=='undefined'?operationNames[a.action]||a.action:a.action),esc(a.actor)+' · '+dateTime(a.date),a.details?.deletedRecord?btn('View removed record',`auditRecord('${a.id}')`):esc(a.entity||''))).join(''),'Workspace changes will appear here.');
@@ -111,6 +119,6 @@ function moreView(){
 function auditRecord(id){const entry=db.audit.find(a=>a.id===id);if(!entry?.details?.deletedRecord)return;if($('modal').open)$('modal').close();$('modal').innerHTML=`<h2>Removed record</h2><p>${esc(entry.entity)} · ${dateTime(entry.date)}</p><p class="muted">Retained for reference after correcting a mistake.</p><pre class="audit-record">${esc(JSON.stringify(entry.details,null,2))}</pre>${btn('Close','modal.close()')}`;$('modal').showModal();}
 function render(){
   if(typeof deviceLocked!=='undefined'&&deviceLocked)return;
-  const nav=['Home','Customers','Sales','Inventory','Reports','More'];$('nav').innerHTML=nav.map(p=>`<button class="${page===p?'active':''}" onclick="go('${p}')">${p==='Home'?'Today':p==='Sales'?'Orders':p==='Inventory'?'Stock & quality':p}</button>`).join('');
-  $('main').innerHTML=(typeof deviceBar==='function'?deviceBar():'')+(typeof LocationShare!=='undefined'?LocationShare.banner():'')+(page==='Home'?homeView():page==='Customers'?customerWorkspace():page==='Sales'?salesView():page==='Inventory'?inventoryView():page==='Reports'||page==='More'&&tab==='Reports'?header('Reports','Clear operational figures and downloadable records.')+reportsView():moreView());
+  const nav=['Home','Customers','Sales','Inventory','More'];$('nav').innerHTML=nav.map(p=>`<button class="${page===p||p==='More'&&page==='Reports'?'active':''}" ${page===p||p==='More'&&page==='Reports'?'aria-current="page"':''} onclick="go('${p}')">${p==='Home'?'Today':p==='Sales'?'Orders':p==='Inventory'?'Stock':p}</button>`).join('');
+  $('main').innerHTML=(typeof deviceBar==='function'?deviceBar():'')+(typeof LocationShare!=='undefined'?LocationShare.banner():'')+(page==='Home'?homeView():page==='Customers'?customerWorkspace():page==='Sales'?salesView():page==='Inventory'?inventoryView():page==='Reports'||page==='More'&&tab==='Reports'?header('Reports','',btn('Back to More',"go('More')"))+reportsView():moreView());
 }
